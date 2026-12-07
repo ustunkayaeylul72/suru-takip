@@ -35,10 +35,10 @@ html, body {
 
 body {
   padding-bottom: calc(var(--nav-height) + 20px);
-  background: transparent;
+  background: var(--bg);
 }
 
-/* Canlı 3D Sürü Çayırı Arka Planı */
+/* Canlı 3D Sürü Çayırı Arka Planı (Yalnızca Özet ekranında görünür) */
 #pastureBgLayer {
   position: fixed;
   inset: 0;
@@ -46,6 +46,12 @@ body {
   overflow: hidden;
   background: linear-gradient(180deg, #bae6fd 0%, #dcfce7 55%, #4ade80 100%);
   touch-action: pan-y;
+  display: none;
+}
+
+body.pasture-labels-visible #pastureBgLayer,
+body.pasture-fullscreen #pastureBgLayer {
+  display: block;
 }
 
 #pastureCanvasHost {

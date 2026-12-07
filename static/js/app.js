@@ -63,6 +63,7 @@ function switchView(viewName) {
   if (viewName === "dashboard") {
     loadDashboard();
     syncPastureHerd();
+    window.dispatchEvent(new Event("resize"));
   }
   if (viewName === "animals") {
     showAnimalList();
@@ -374,6 +375,7 @@ function showAnimalList() {
 
 async function openAnimalById(animalId, switchToTabView = true) {
   if (switchToTabView) {
+    document.body.classList.remove("pasture-fullscreen", "pasture-labels-visible");
     document.querySelectorAll(".view-section").forEach((s) => s.classList.remove("active"));
     document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
     document.getElementById("view-animals").classList.add("active");

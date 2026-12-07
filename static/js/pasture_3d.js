@@ -826,7 +826,13 @@ const Pasture3D = (() => {
     const tick = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      updateSimulation(dt, (now - clockStart) / 1000);
+      const isVisible =
+        document.body.classList.contains("pasture-labels-visible") ||
+        document.body.classList.contains("pasture-fullscreen");
+      const slingOpen = document.getElementById("slingshotOverlay")?.classList.contains("open");
+      if (isVisible && !slingOpen) {
+        updateSimulation(dt, (now - clockStart) / 1000);
+      }
       animId = requestAnimationFrame(tick);
     };
     animId = requestAnimationFrame(tick);
