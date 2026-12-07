@@ -1,6 +1,6 @@
 /* Akıllı Sürü Takip ve Karar Destek Sistemi - Mobil Öncelikli / Ahır Dostu Tasarım */
 :root {
-  --bg: #f3f6f4;
+  --bg: #e6f4ea;
   --surface: #ffffff;
   --surface-alt: #f8faf9;
   --border: #dce3de;
@@ -35,7 +35,9 @@ html, body {
 
 body {
   padding-bottom: calc(var(--nav-height) + 20px);
-  background: var(--bg);
+  min-height: 100vh;
+  background: linear-gradient(180deg, #edf8f1 0%, #e1f3e7 55%, #d5ecde 100%);
+  background-color: var(--bg);
 }
 
 /* Canlı 3D Sürü Çayırı Arka Planı (Yalnızca Özet ekranında görünür) */
