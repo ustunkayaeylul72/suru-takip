@@ -1240,8 +1240,9 @@ function initSlingshotGameUI() {
   const muteBtn = document.getElementById("slingMuteBtn");
   const COW_ICONS = {
     holstein: "🐄",
-    fast_calf: "⚡",
+    jersey: "⚡",
     heavy_simental: "🪨",
+    montofon: "🏔️",
     triple_calves: "🐣",
   };
 
@@ -1299,6 +1300,8 @@ function initSlingshotGameUI() {
       const meta = SlingshotGame.getCowMeta();
       if (hud.canUseAbility && hud.activeCowType && meta[hud.activeCowType]) {
         hintBar.textContent = `Havada Ekrana Dokun: ${meta[hud.activeCowType].name} — ${meta[hud.activeCowType].desc}`;
+      } else if (hud.activeCowType && meta[hud.activeCowType]) {
+        hintBar.textContent = `Sapanda: ${meta[hud.activeCowType].name} (${meta[hud.activeCowType].desc})`;
       } else {
         hintBar.textContent = hud.level.hint;
       }

@@ -113,16 +113,21 @@ const SlingshotAudio = (() => {
   }
 
   function playAbility(type) {
-    if (type === "fast_calf") {
+    if (type === "jersey" || type === "fast_calf") {
       tone(420, 980, 0.18, "sawtooth", 0.14);
     } else if (type === "heavy_simental") {
       tone(280, 65, 0.24, "triangle", 0.24);
+    } else if (type === "montofon") {
+      tone(260, 520, 0.14, "triangle", 0.18);
+      tone(520, 260, 0.14, "triangle", 0.16, 0.1);
     } else if (type === "triple_calves") {
       tone(520, 780, 0.1, "triangle", 0.14, 0);
       tone(660, 920, 0.1, "triangle", 0.14, 0.05);
       tone(780, 1080, 0.12, "triangle", 0.14, 0.1);
     } else {
-      tone(220, 310, 0.14, "sine", 0.12);
+      // Holstein Süt Şok Dalgası
+      tone(300, 140, 0.2, "sine", 0.18);
+      noiseBurst(0.16, 1500, 0.18);
     }
   }
 

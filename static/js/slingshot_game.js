@@ -312,6 +312,10 @@ const SlingshotGame = (() => {
     gd.hp -= dmg;
     if (gd.kind === "block") {
       SlingshotAudio.playImpact(gd.blockType, relSpeed / 4);
+      if (relSpeed > 4.0) {
+        score += 20;
+        notifyHud();
+      }
     }
 
     if (gd.hp <= 0) {
@@ -489,18 +493,25 @@ const SlingshotGame = (() => {
     const cType = cow.gameData.cowType;
     SlingshotAudio.playAbility(cType);
 
-    if (cType === "fast_calf") {
-      const nvx = Math.max(cow.velocity.x * 2.05, 23);
+    if (cType === "jersey" || cType === "fast_calf") {
+      const nvx = Math.max(cow.velocity.x * 2.15, 24);
       Matter.Body.setVelocity(cow, { x: nvx, y: cow.velocity.y * 0.55 });
       spawnAbilityBurst(cow.position.x, cow.position.y, "#38bdf8");
-      floatTexts.push({ text: "2x HIZ!", x: cow.position.x, y: cow.position.y - 22, life: 0.9, color: "#38bdf8" });
+      floatTexts.push({ text: "JERSEY 2x HIZ!", x: cow.position.x, y: cow.position.y - 22, life: 0.9, color: "#38bdf8" });
     } else if (cType === "heavy_simental") {
       Matter.Body.setVelocity(cow, {
         x: cow.velocity.x * 0.2,
         y: Math.max(cow.velocity.y + 22, 26),
       });
       spawnAbilityBurst(cow.position.x, cow.position.y, "#f97316");
-      floatTexts.push({ text: "AĞIR DARBE!", x: cow.position.x, y: cow.position.y - 22, life: 0.9, color: "#f97316" });
+      floatTexts.push({ text: "SİMENTAL DALIŞ!", x: cow.position.x, y: cow.position.y - 22, life: 0.9, color: "#f97316" });
+    } else if (cType === "montofon") {
+      Matter.Body.setVelocity(cow, {
+        x: Math.max(cow.velocity.x * 1.4, 17),
+        y: Math.max(cow.velocity.y + 15, 16),
+      });
+      spawnAbilityBurst(cow.position.x, cow.position.y, "#d6d3d1");
+      floatTexts.push({ text: "MONTOFON SEKME!", x: cow.position.x, y: cow.position.y - 22, life: 0.9, color: "#fef3c7" });
     } else if (cType === "triple_calves") {
       const baseVx = Math.max(cow.velocity.x, 12);
       const baseVy = cow.velocity.y;
@@ -520,15 +531,29 @@ const SlingshotGame = (() => {
         flyingCows.push(clone);
       });
       spawnAbilityBurst(cow.position.x, cow.position.y, "#facc15");
-      floatTexts.push({ text: "ÜÇÜZ BÖLÜNME!", x: cow.position.x, y: cow.position.y - 22, life: 0.9, color: "#fef08a" });
+      floatTexts.push({ text: "MELEZ ÜÇÜZLER!", x: cow.position.x, y: cow.position.y - 22, life: 0.9, color: "#fef08a" });
     } else {
-      // Holstein hafif itme
-      Matter.Body.setVelocity(cow, {
-        x: cow.velocity.x * 1.15,
-        y: cow.velocity.y + 3,
+      // Holstein: Süt Şok Dalgası (çevredeki saman ve ahşapları savurur)
+      const WAVE_R = 165;
+      shockwaves.push({ x: cow.position.x, y: cow.position.y, r: 12, maxR: WAVE_R, alpha: 0.9 });
+      [...blocks, ...vets].forEach((b) => {
+        const dx = b.position.x - cow.position.x;
+        const dy = b.position.y - cow.position.y;
+        const dist = Math.max(12, Math.hypot(dx, dy));
+        if (dist > WAVE_R) return;
+        const f = 1 - dist / WAVE_R;
+        const mag = 0.08 * f * (b.mass || 1);
+        Matter.Body.applyForce(b, b.position, { x: (dx / dist) * mag, y: (dy / dist) * mag });
+        if (b.gameData && (b.gameData.kind === "block" || b.gameData.kind === "vet")) {
+          b.gameData.hp -= 38 * f;
+          if (b.gameData.hp <= 0) {
+            if (b.gameData.kind === "block") destroyBlock(b);
+            else defeatVet(b);
+          }
+        }
       });
       spawnAbilityBurst(cow.position.x, cow.position.y, "#ffffff");
-      floatTexts.push({ text: "MÖÖ!", x: cow.position.x, y: cow.position.y - 22, life: 0.8, color: "#ffffff" });
+      floatTexts.push({ text: "HOLSTEIN SÜT DALGASI!", x: cow.position.x, y: cow.position.y - 22, life: 0.9, color: "#ffffff" });
     }
   }
 
@@ -648,6 +673,7 @@ const SlingshotGame = (() => {
       if (b.position.x > WORLD_W + 140 || b.position.y > WORLD_H + 100) {
         blocks.splice(i, 1);
         Matter.Composite.remove(engine.world, b);
+        addScore(b.gameData.score, Math.min(WORLD_W - 60, b.position.x), GROUND_Y - 40);
       }
     }
 
@@ -1116,14 +1142,18 @@ const SlingshotGame = (() => {
     let base = "#ffffff";
     let spot = "#18181b";
     let muzzle = "#fecdd3";
-    if (cowType === "fast_calf") {
-      base = "#fef3c7";
-      spot = "#0284c7";
-      muzzle = "#fed7aa";
+    if (cowType === "jersey" || cowType === "fast_calf") {
+      base = "#d4a373";
+      spot = "#7f5539";
+      muzzle = "#f3d5b5";
     } else if (cowType === "heavy_simental") {
       base = "#fffbeb";
       spot = "#b45309";
       muzzle = "#fed7aa";
+    } else if (cowType === "montofon") {
+      base = "#8b7867";
+      spot = "#5c4d42";
+      muzzle = "#efe5dc";
     } else if (cowType === "triple_calves") {
       base = "#f5f5f4";
       spot = "#7c3aed";
@@ -1152,8 +1182,8 @@ const SlingshotGame = (() => {
     ctx.arc(-r * 0.38, -r * 0.32, r * 0.36, 0, Math.PI * 2);
     ctx.fill();
 
-    // Boynuz (Ağır Simental & Holstein)
-    if (cowType === "heavy_simental" || cowType === "holstein") {
+    // Boynuz (Ağır Simental, Montofon & Holstein)
+    if (cowType === "heavy_simental" || cowType === "holstein" || cowType === "montofon") {
       ctx.fillStyle = "#fef08a";
       ctx.beginPath();
       ctx.moveTo(-r * 0.55, -r * 0.72);

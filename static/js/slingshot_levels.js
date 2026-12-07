@@ -45,9 +45,9 @@ const SlingshotLevels = (() => {
     {
       id: 1,
       title: "İlk Atış: Saman Kulesi",
-      hint: "Sapanı geriye çekip bırakın ve saman kulesindeki veterineri düşürün!",
-      starThresholds: [1800, 3200, 4200],
-      cows: ["holstein", "holstein", "holstein"],
+      hint: "Holstein havada dokununca Süt Şok Dalgası yayar! Saman kulesini tek atışta yıkın (3★)!",
+      starThresholds: [500, 1500, 2200],
+      cows: ["holstein", "holstein", "jersey"],
       blocks: [
         hay(960, G, 88, 44),
         hay(1060, G, 88, 44),
@@ -61,9 +61,9 @@ const SlingshotLevels = (() => {
     {
       id: 2,
       title: "Çiftlik Çitleri",
-      hint: "Hızlı Buzağı havadayken dokununca 2x hızlanır ve ahşap çitleri parçalar!",
-      starThresholds: [2800, 4200, 5200],
-      cows: ["holstein", "fast_calf", "holstein", "fast_calf"],
+      hint: "Çevik Jersey havada dokununca 2x turbo hızlanır ve ahşap çitleri biçer!",
+      starThresholds: [1000, 2300, 3300],
+      cows: ["jersey", "holstein", "jersey", "holstein"],
       blocks: [
         // Sol kule
         wood(840, G, 22, 95),
@@ -83,9 +83,9 @@ const SlingshotLevels = (() => {
     {
       id: 3,
       title: "Basınçlı Süt Güğümü",
-      hint: "Ortadaki mavi süt güğümüne vurarak zincirleme patlama başlatın!",
-      starThresholds: [3200, 4600, 5800],
-      cows: ["holstein", "fast_calf", "holstein"],
+      hint: "Dağcı Montofon yüksek sekmesiyle içeri sızar; mavi süt güğümüne vurup patlatın!",
+      starThresholds: [1200, 2400, 3400],
+      cows: ["montofon", "jersey", "holstein"],
       blocks: [
         wood(860, G, 22, 100),
         wood(980, G, 22, 100),
@@ -104,9 +104,9 @@ const SlingshotLevels = (() => {
     {
       id: 4,
       title: "Taş Kale Baskını",
-      hint: "Ağır Simental havada dokununca dikey dalışla taş temeli ezer!",
-      starThresholds: [3800, 5500, 6800],
-      cows: ["heavy_simental", "holstein", "heavy_simental", "fast_calf"],
+      hint: "Ağır Simental havada dokununca dikey ağır dalışla taş temeli ezer!",
+      starThresholds: [1500, 2800, 3900],
+      cows: ["heavy_simental", "montofon", "heavy_simental", "jersey"],
       blocks: [
         stone(880, G, 28, 105),
         stone(1000, G, 28, 105),
@@ -123,9 +123,9 @@ const SlingshotLevels = (() => {
     {
       id: 5,
       title: "İki Katlı Ambar Köprüsü",
-      hint: "Taşıyıcı ayakları ve köprüyü hedef alarak ambarı çökertin!",
-      starThresholds: [4200, 5800, 7200],
-      cows: ["fast_calf", "heavy_simental", "holstein", "fast_calf"],
+      hint: "Montofon'un sekme darbesiyle köprü altındaki güğümü patlatın!",
+      starThresholds: [1600, 3000, 4200],
+      cows: ["montofon", "heavy_simental", "jersey", "holstein"],
       blocks: [
         // Alt kat sütunlar
         stone(810, G, 26, 110),
@@ -150,9 +150,9 @@ const SlingshotLevels = (() => {
     {
       id: 6,
       title: "Saman Labirenti",
-      hint: "Üçüz Buzağılar havada dokununca 3'e bölünüp geniş labirenti dağıtır!",
-      starThresholds: [4800, 6600, 8200],
-      cows: ["triple_calves", "triple_calves", "fast_calf", "holstein"],
+      hint: "Melez Üçüz Buzağılar havada 3'e bölünüp geniş labirenti aynı anda dağıtır!",
+      starThresholds: [2000, 3300, 4500],
+      cows: ["triple_calves", "triple_calves", "jersey", "holstein"],
       blocks: [
         hay(790, G, 60, 48),
         hay(890, G, 60, 48),
@@ -176,9 +176,9 @@ const SlingshotLevels = (() => {
     {
       id: 7,
       title: "Gizli Güğüm Kalesi",
-      hint: "Öndeki taş duvarı Ağır Simental ile kırın veya üstten güğüme dalın!",
-      starThresholds: [5200, 7200, 8800],
-      cows: ["heavy_simental", "triple_calves", "fast_calf", "heavy_simental"],
+      hint: "Öndeki taş duvarı Ağır Simental ile kırın veya Montofon ile üstten sektirin!",
+      starThresholds: [2200, 3600, 4900],
+      cows: ["heavy_simental", "montofon", "triple_calves", "jersey"],
       blocks: [
         // Ön taş kalkan
         stone(780, G, 34, 135),
@@ -202,9 +202,9 @@ const SlingshotLevels = (() => {
     {
       id: 8,
       title: "Dev Çiftlik Kalesi",
-      hint: "Karma sürünüzün tüm yeteneklerini kullanarak 3 katlı kaleyi yıkın!",
-      starThresholds: [6200, 8500, 10500],
-      cows: ["heavy_simental", "fast_calf", "triple_calves", "heavy_simental", "holstein"],
+      hint: "5 farklı ırkın özel güçlerini birleştirerek 3 katlı kaleyi yıkın!",
+      starThresholds: [2600, 4200, 5600],
+      cows: ["heavy_simental", "jersey", "montofon", "triple_calves", "holstein"],
       blocks: [
         stone(820, G, 28, 110),
         stone(940, G, 28, 110),
@@ -238,9 +238,9 @@ const SlingshotLevels = (() => {
     {
       id: 9,
       title: "İkiz Taş Burçlar",
-      hint: "Sağlam ikiz kuleler arasında asılı güğümü patlatarak iki burcu birden devirin!",
-      starThresholds: [6600, 9000, 11200],
-      cows: ["heavy_simental", "triple_calves", "fast_calf", "heavy_simental", "triple_calves"],
+      hint: "İkiz kuleler arasındaki güğümü patlatıp burçları birbirinin üstüne devirin!",
+      starThresholds: [2800, 4400, 5800],
+      cows: ["heavy_simental", "montofon", "triple_calves", "jersey", "heavy_simental"],
       blocks: [
         stone(810, G, 28, 115),
         stone(920, G, 28, 115),
@@ -272,9 +272,9 @@ const SlingshotLevels = (() => {
     {
       id: 10,
       title: "Büyük Şampiyona Kalesi",
-      hint: "Son sınav! Taş zırhlı, çift güğümlü dev çiftlik kalesini yerle bir edin!",
-      starThresholds: [7800, 10500, 13000],
-      cows: ["heavy_simental", "fast_calf", "triple_calves", "heavy_simental", "triple_calves", "holstein"],
+      hint: "Final! Tüm ırklarla taş zırhlı, çift güğümlü dev kaleyi yerle bir edin!",
+      starThresholds: [3200, 5000, 6600],
+      cows: ["heavy_simental", "jersey", "montofon", "triple_calves", "heavy_simental", "holstein"],
       blocks: [
         stone(760, G, 30, 130),
         stone(860, G, 26, 115),
@@ -314,43 +314,53 @@ const SlingshotLevels = (() => {
   const COW_META = {
     holstein: {
       name: "Holstein",
-      desc: "Dengeli standart çarpışma",
+      desc: "Havada dokun: Süt Şok Dalgası (saman & ahşap savurur)",
       radius: 22,
-      density: 0.0042,
+      density: 0.0044,
       restitution: 0.35,
-      woodMult: 1.0,
-      stoneMult: 0.8,
-      hayMult: 1.3,
+      woodMult: 1.15,
+      stoneMult: 0.85,
+      hayMult: 1.45,
     },
-    fast_calf: {
-      name: "Hızlı Buzağı",
-      desc: "Havada dokun: 2x yatay hız (tahta kırıcı)",
+    jersey: {
+      name: "Jersey",
+      desc: "Havada dokun: 2x Turbo Hız (ahşap çit kırıcı)",
       radius: 18,
-      density: 0.0036,
-      restitution: 0.4,
-      woodMult: 2.2,
-      stoneMult: 0.7,
-      hayMult: 1.5,
+      density: 0.0037,
+      restitution: 0.42,
+      woodMult: 2.3,
+      stoneMult: 0.75,
+      hayMult: 1.6,
     },
     heavy_simental: {
-      name: "Ağır Simental",
-      desc: "Havada dokun: dikey ağır darbe (taş yıkıcı)",
+      name: "Simental",
+      desc: "Havada dokun: Ağır Dikey Dalış (taş/temel yıkıcı)",
       radius: 27,
       density: 0.0068,
-      restitution: 0.2,
-      woodMult: 1.3,
-      stoneMult: 2.5,
+      restitution: 0.22,
+      woodMult: 1.4,
+      stoneMult: 2.6,
+      hayMult: 1.5,
+    },
+    montofon: {
+      name: "Montofon",
+      desc: "Havada dokun: Kaya Sekmesi (yüksek zıplama & sızma)",
+      radius: 23,
+      density: 0.0048,
+      restitution: 0.62,
+      woodMult: 1.6,
+      stoneMult: 1.7,
       hayMult: 1.4,
     },
     triple_calves: {
-      name: "Üçüz Buzağılar",
-      desc: "Havada dokun: 3 küçük buzağıya bölünür",
+      name: "Melez Üçüzler",
+      desc: "Havada dokun: 3 çevik buzağıya bölünür",
       radius: 20,
-      density: 0.0035,
+      density: 0.0036,
       restitution: 0.42,
-      woodMult: 1.3,
-      stoneMult: 0.7,
-      hayMult: 1.8,
+      woodMult: 1.35,
+      stoneMult: 0.75,
+      hayMult: 1.85,
     },
   };
 
