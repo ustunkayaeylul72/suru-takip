@@ -104,6 +104,21 @@ class RulesEngineAndAPITestCase(unittest.TestCase):
         self.assertEqual(data["created_calf"]["status"], "Buzağı")
         self.assertEqual(data["created_calf"]["mother_ear_tag"], "TR-01-3001")
 
+        # 1 ayı doldurmamış buzağı yaş etiketi "X günlük" olmalı
+        res_young = self.client.post(
+            "/api/animals",
+            json={
+                "ear_tag": "TR-01-3003",
+                "name": "YeniBuzağı",
+                "breed": "Simental",
+                "gender": "Dişi",
+                "birth_date": (date.today() - timedelta(days=12)).isoformat(),
+                "status": "Buzağı",
+            },
+        )
+        self.assertEqual(res_young.status_code, 201)
+        self.assertEqual(res_young.get_json()["age_label"], "12 günlük")
+
         calf_tasks = {t["task_type"]: t["due_date"] for t in data["created_tasks"]}
         self.assertEqual(
             calf_tasks,

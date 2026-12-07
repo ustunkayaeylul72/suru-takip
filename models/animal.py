@@ -68,8 +68,11 @@ class Animal(db.Model):
 
     @property
     def age_label(self) -> str:
-        """Okunabilir yaş etiketi (örn. '2 yıl 4 ay' veya '5 ay')."""
+        """Okunabilir yaş etiketi (1 ay altı için 'X günlük', üstü için ay/yıl)."""
         months = self.age_months
+        if months == 0:
+            days = max(0, (date.today() - self.birth_date).days)
+            return f"{days} günlük"
         years, rem_months = divmod(months, 12)
         if years == 0:
             return f"{rem_months} aylık"

@@ -39,8 +39,18 @@ const StaticBackend = (() => {
 
   function ageLabel(birthDateStr) {
     if (!birthDateStr) return "-";
-    const days = Math.max(0, daysBetween(birthDateStr, todayIso()));
-    const months = Math.floor(days / 30.4375);
+    const today = todayIso();
+    const bDate = new Date(birthDateStr + "T12:00:00Z");
+    const tDate = new Date(today + "T12:00:00Z");
+    let months =
+      (tDate.getUTCFullYear() - bDate.getUTCFullYear()) * 12 +
+      (tDate.getUTCMonth() - bDate.getUTCMonth());
+    if (tDate.getUTCDate() < bDate.getUTCDate()) months -= 1;
+    months = Math.max(0, months);
+    if (months === 0) {
+      const days = Math.max(0, daysBetween(birthDateStr, today));
+      return `${days} günlük`;
+    }
     const years = Math.floor(months / 12);
     const rem = months % 12;
     if (years === 0) return `${rem} aylık`;

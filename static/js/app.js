@@ -209,9 +209,12 @@ async function handleQuickSearch(val) {
       .map(
         (a) => `
         <div class="task-item" style="cursor:pointer;" onclick="openAnimalById(${a.id})">
-          <div>
-            <strong>${escapeHtml(a.ear_tag)}</strong> ${a.name ? "— " + escapeHtml(a.name) : ""}
-            <div style="font-size:0.82rem; color:var(--muted);">${escapeHtml(a.breed)} · ${escapeHtml(a.status)}</div>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <img src="${escapeHtml(a.head_photo_path || AnimalAvatar.toDataUri(a))}" alt="${escapeHtml(a.ear_tag)}" style="width:42px; height:42px; border-radius:10px; object-fit:cover; flex-shrink:0;" />
+            <div>
+              <strong>${escapeHtml(a.ear_tag)}</strong> ${a.name ? "— " + escapeHtml(a.name) : ""}
+              <div style="font-size:0.82rem; color:var(--muted);">${escapeHtml(a.breed)} · ${escapeHtml(a.status)} · ${escapeHtml(a.age_label)}</div>
+            </div>
           </div>
           <span class="badge badge-${escapeHtml(a.score_status)}">${escapeHtml(a.score_status)}</span>
         </div>
@@ -255,17 +258,13 @@ async function renderAnimalsGrid(animals) {
         ? await ImageUtils.getPhotoSrc(a.head_photo_path)
         : a.side_photo_path
         ? await ImageUtils.getPhotoSrc(a.side_photo_path)
-        : "";
+        : AnimalAvatar.toDataUri(a);
       const lockBadge = a.active_withdrawal
         ? `<div style="color:var(--red); font-size:0.78rem; font-weight:800; margin-top:4px;">ARINMA KİLİDİ (${a.active_withdrawal.remaining_days} gün)</div>`
         : "";
       return `
         <button type="button" class="animal-card ${a.active_withdrawal ? "has-lock" : ""}" onclick="openAnimalById(${a.id})">
-          ${
-            thumbSrc
-              ? `<img class="animal-thumb" src="${escapeHtml(thumbSrc)}" alt="${escapeHtml(a.ear_tag)}" />`
-              : `<div class="animal-thumb">${escapeHtml((a.ear_tag || "").slice(-4))}</div>`
-          }
+          <img class="animal-thumb" src="${escapeHtml(thumbSrc)}" alt="${escapeHtml(a.ear_tag)}" />
           <div style="flex:1; min-width:0;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
               <strong style="font-size:1rem;">${escapeHtml(a.ear_tag)}</strong>
@@ -367,20 +366,24 @@ async function renderAnimalProfile(animal) {
        </div>`
     : "";
 
-  // Baş/Alın & Yan Profil Fotoğrafları
-  const renderPhotoBox = async (boxId, path, label) => {
+  // Baş/Alın & Yan Profil Fotoğrafları (Fotoğraf yoksa kimlik avatarı göster)
+  const renderPhotoBox = async (boxId, path, label, fallbackAvatar = false) => {
     const box = document.getElementById(boxId);
     if (path) {
       const src = await ImageUtils.getPhotoSrc(path);
       box.innerHTML = `<img src="${escapeHtml(src)}" alt="${escapeHtml(label)}" /><div class="photo-caption">${escapeHtml(label)}</div>`;
       box.onclick = () => showLightbox(label, `<img src="${escapeHtml(src)}" style="max-width:100%; border-radius:12px;" />`);
+    } else if (fallbackAvatar) {
+      const avatarSrc = AnimalAvatar.toDataUri(animal);
+      box.innerHTML = `<img src="${escapeHtml(avatarSrc)}" alt="Kimlik Avatarı" /><div class="photo-caption">Kimlik Avatarı</div>`;
+      box.onclick = () => showLightbox(`Kimlik Avatarı — ${animal.ear_tag}`, `<img src="${escapeHtml(avatarSrc)}" style="width:220px; height:220px; border-radius:20px;" /><p style="font-size:0.86rem; color:var(--muted); margin-top:8px;">${escapeHtml(animal.breed)} · ${escapeHtml(animal.status)} · ${escapeHtml(animal.age_label)}</p>`);
     } else {
       box.innerHTML = `<span style="font-size:0.75rem; color:var(--muted); text-align:center; padding:6px;">${escapeHtml(label)} Yok</span><div class="photo-caption">${escapeHtml(label)}</div>`;
       box.onclick = null;
     }
   };
-  await renderPhotoBox("profHeadPhotoBox", animal.head_photo_path, "Baş / Alın");
-  await renderPhotoBox("profSidePhotoBox", animal.side_photo_path, "Yan Profil");
+  await renderPhotoBox("profHeadPhotoBox", animal.head_photo_path, "Baş / Alın", true);
+  await renderPhotoBox("profSidePhotoBox", animal.side_photo_path, "Yan Profil", false);
 
   // QR Kod SVG
   const qrUrl =
