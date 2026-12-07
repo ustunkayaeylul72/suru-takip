@@ -62,7 +62,21 @@ const CacheStore = (() => {
   return { set, get };
 })();
 
+function isStaticMode() {
+  const meta = document.querySelector('meta[name="app-mode"]');
+  return (
+    (meta && meta.content === "static") ||
+    window.location.hostname.endsWith("github.io") ||
+    window.location.protocol === "file:"
+  );
+}
+
 async function apiRequest(url, options = {}, cacheKey = null) {
+  if (isStaticMode() && typeof StaticBackend !== "undefined") {
+    const data = await StaticBackend.handleRequest(url, options);
+    return { data, fromCache: false };
+  }
+
   const isGet = !options.method || options.method.toUpperCase() === "GET";
   try {
     const response = await fetch(url, options);

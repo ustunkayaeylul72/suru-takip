@@ -2,6 +2,7 @@ const CACHE_NAME = "suru-takip-pwa-v1";
 const APP_SHELL = [
   "/",
   "/static/css/app.css",
+  "/static/js/demo_backend.js",
   "/static/js/api.js",
   "/static/js/image_utils.js",
   "/static/js/qr_scanner.js",

@@ -43,6 +43,9 @@ function updateConnectionBadge(fromCache = false) {
   if (!navigator.onLine || fromCache) {
     pill.textContent = "Çevrimdışı Önbellek";
     pill.classList.add("offline");
+  } else if (typeof isStaticMode === "function" && isStaticMode()) {
+    pill.textContent = "GitHub Pages";
+    pill.classList.remove("offline");
   } else {
     pill.textContent = "Çevrimiçi";
     pill.classList.remove("offline");
@@ -332,7 +335,17 @@ async function renderAnimalProfile(animal) {
     `Anne: ${animal.mother_ear_tag || "Bilinmiyor"}  |  Baba / Tohum: ${animal.father_ear_tag || "Bilinmiyor"}`;
 
   // WhatsApp & Veteriner Raporu
-  document.getElementById("vetPrintBtn").href = `/animals/${animal.id}/vet-report`;
+  const vetBtn = document.getElementById("vetPrintBtn");
+  if (typeof isStaticMode === "function" && isStaticMode()) {
+    vetBtn.removeAttribute("href");
+    vetBtn.onclick = (ev) => {
+      ev.preventDefault();
+      StaticBackend.openPrintableVetReport(animal);
+    };
+  } else {
+    vetBtn.href = `/animals/${animal.id}/vet-report`;
+    vetBtn.onclick = null;
+  }
   const waLines = [
     `Veteriner Hayvan Özeti`,
     `Küpe: ${animal.ear_tag} (${animal.name || "-"})`,
@@ -370,7 +383,10 @@ async function renderAnimalProfile(animal) {
   await renderPhotoBox("profSidePhotoBox", animal.side_photo_path, "Yan Profil");
 
   // QR Kod SVG
-  const qrUrl = `/api/animals/${animal.id}/qr.svg`;
+  const qrUrl =
+    typeof isStaticMode === "function" && isStaticMode()
+      ? StaticBackend.buildQrDataUri(animal.qr_code_data)
+      : `/api/animals/${animal.id}/qr.svg`;
   document.getElementById("profQrImg").src = qrUrl;
   document.getElementById("profQrBox").onclick = () =>
     showLightbox(
@@ -679,7 +695,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Service Worker kaydı
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
   window.addEventListener("online", () => {
     updateConnectionBadge(false);
