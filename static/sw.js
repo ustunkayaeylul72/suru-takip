@@ -1,4 +1,4 @@
-const CACHE_NAME = "suru-takip-pwa-v1";
+const CACHE_NAME = "suru-takip-pwa-v2";
 const APP_SHELL = [
   "/",
   "/static/css/app.css",
@@ -33,35 +33,16 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
 
-  const url = new URL(request.url);
-
-  // API GET isteklerinde önce ağ, çevrimdışıysa önbellek
-  if (url.pathname.startsWith("/api/")) {
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
+  // Ağ öncelikli (Network-First): güncel sürüm hemen yüklenir, çevrimdışıysa önbellekten döner
+  event.respondWith(
+    fetch(request)
+      .then((res) => {
+        if (res && res.status === 200) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(request, clone));
-          return res;
-        })
-        .catch(() => caches.match(request))
-    );
-    return;
-  }
-
-  // Statik varlıklar ve sayfa kabuğu: ağ öncelikli veya önbellek destekli
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      const networkFetch = fetch(request)
-        .then((res) => {
-          if (res && res.status === 200) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(request, clone));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || networkFetch;
-    })
+        }
+        return res;
+      })
+      .catch(() => caches.match(request))
   );
 });

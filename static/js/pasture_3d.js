@@ -65,6 +65,7 @@ const Pasture3D = (() => {
       try {
         initThreeScene();
         mode = "three";
+        handleResize();
       } catch (_) {
         initCanvas2D();
         mode = "canvas2d";
@@ -411,8 +412,15 @@ const Pasture3D = (() => {
     if (!containerEl) return;
     const w = containerEl.clientWidth || window.innerWidth;
     const h = containerEl.clientHeight || window.innerHeight;
+    const isFull = document.body.classList.contains("pasture-fullscreen");
     if (mode === "three" && renderer && camera) {
       camera.aspect = w / h;
+      if (isFull) {
+        camera.clearViewOffset();
+      } else {
+        // Ana ekranda çayır penceresi üstte olduğu için sürüyü üst görünür alana hizala
+        camera.setViewOffset(w, h, 0, Math.round(h * 0.24), w, h);
+      }
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     } else if (canvas2d) {
@@ -671,7 +679,9 @@ const Pasture3D = (() => {
   function renderCanvas2D(nowSec) {
     const w = canvas2d.width;
     const h = canvas2d.height;
-    const horizon = h * 0.34;
+    const isFull = document.body.classList.contains("pasture-fullscreen");
+    const horizon = isFull ? h * 0.3 : h * 0.14;
+    const grassBottom = isFull ? h * 0.92 : h * 0.42;
 
     // Gökyüzü
     const sky = ctx2d.createLinearGradient(0, 0, 0, horizon);
@@ -692,8 +702,8 @@ const Pasture3D = (() => {
     sorted.forEach((ag) => {
       const normX = (ag.x + 15) / 30;
       const normZ = (ag.z + 15) / 30;
-      const sx = w * (0.1 + normX * 0.8);
-      const sy = horizon + (h - horizon) * (0.14 + normZ * 0.76);
+      const sx = w * (0.12 + normX * 0.76);
+      const sy = horizon + (grassBottom - horizon) * (0.18 + normZ * 0.76);
       const depthScale = 0.65 + normZ * 0.65;
       const isCalf = ag.animal.status === "Buzağı";
       const s = depthScale * (isCalf ? 0.62 : 1.0);
