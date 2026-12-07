@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Veteriner Özet Raporu — {{ animal.ear_tag }}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #111827;
+      margin: 0;
+      padding: 20px;
+      background: #f3f4f6;
+      line-height: 1.45;
+    }
+    .sheet {
+      max-width: 820px;
+      margin: 0 auto;
+      background: #fff;
+      padding: 28px;
+      border-radius: 14px;
+      box-shadow: 0 4px 18px rgba(0,0,0,0.08);
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      border-bottom: 2px solid #e5e7eb;
+      padding-bottom: 16px;
+      margin-bottom: 18px;
+    }
+    .title { font-size: 1.45rem; font-weight: 800; margin: 0 0 6px; }
+    .meta { color: #4b5563; font-size: 0.92rem; }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.85rem;
+      margin-right: 6px;
+    }
+    .badge-green { background: #dcfce7; color: #166534; }
+    .badge-yellow { background: #fef9c3; color: #854d0e; }
+    .badge-red { background: #fee2e2; color: #991b1b; }
+    .badge-gray { background: #e5e7eb; color: #1f2937; }
+    .alert {
+      background: #fef2f2;
+      border: 2px solid #dc2626;
+      color: #991b1b;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-weight: 700;
+      margin-bottom: 16px;
+    }
+    h2 {
+      font-size: 1.05rem;
+      margin: 20px 0 8px;
+      color: #065f46;
+      border-left: 4px solid #059669;
+      padding-left: 8px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; }
+    th { background: #f9fafb; font-weight: 700; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .photo-box img { max-width: 100%; max-height: 190px; border-radius: 8px; border: 1px solid #d1d5db; }
+    .actions {
+      max-width: 820px;
+      margin: 0 auto 14px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      padding: 12px 18px;
+      border-radius: 10px;
+      border: none;
+      font-weight: 700;
+      font-size: 0.95rem;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-print { background: #0f766e; color: #fff; }
+    .btn-wa { background: #16a34a; color: #fff; }
+    .btn-back { background: #e5e7eb; color: #111827; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .actions { display: none; }
+      .sheet { box-shadow: none; padding: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="actions">
+    <button class="btn btn-print" onclick="window.print()">Yazdır / PDF Kaydet</button>
+    <a class="btn btn-wa" target="_blank" rel="noopener"
+       href="https://wa.me/?text={{ ('Veteriner Hayvan Özeti%0AKüpe: ' ~ animal.ear_tag ~ ' (' ~ (animal.name or '-') ~ ')%0AIrk/Yaş: ' ~ animal.breed ~ ' / ' ~ animal.age_label ~ '%0ADurum: ' ~ animal.status ~ ' | Karne: ' ~ animal.score_status ~ (('%0AUYARI: ' ~ active_withdrawal.warning_text) if active_withdrawal else '')) | urlencode }}">
+      WhatsApp ile Gönder
+    </a>
+    <a class="btn btn-back" href="/">Uygulamaya Dön</a>
+  </div>
+
+  <div class="sheet">
+    <div class="header">
+      <div>
+        <div class="title">{{ animal.ear_tag }} {% if animal.name %}— {{ animal.name }}{% endif %}</div>
+        <div class="meta">
+          Irk: <strong>{{ animal.breed }}</strong> · Cinsiyet: <strong>{{ animal.gender }}</strong> ·
+          Yaş: <strong>{{ animal.age_label }}</strong> (Doğum: {{ animal.birth_date.isoformat() }})
+        </div>
+        <div class="meta" style="margin-top:6px;">
+          Anne Küpe: <strong>{{ animal.mother_ear_tag or 'Bilinmiyor' }}</strong> ·
+          Baba / Tohum: <strong>{{ animal.father_ear_tag or 'Bilinmiyor' }}</strong>
+        </div>
+        <div style="margin-top:10px;">
+          <span class="badge badge-gray">{{ animal.status }}</span>
+          {% if animal.score_status == 'Yeşil' %}
+            <span class="badge badge-green">Karne: Yeşil (Verimli)</span>
+          {% elif animal.score_status == 'Sarı' %}
+            <span class="badge badge-yellow">Karne: Sarı (İzlenmeli)</span>
+          {% else %}
+            <span class="badge badge-red">Karne: Kırmızı (İnceleme Gerekli)</span>
+          {% endif %}
+        </div>
+      </div>
+      <div style="text-align:center;">
+        {{ qr_svg | safe }}
+        <div style="font-size:0.72rem; color:#6b7280; margin-top:4px;">Rapor Tarihi: {{ today.isoformat() }}</div>
+      </div>
+    </div>
+
+    {% if active_withdrawal %}
+    <div class="alert">
+      {{ active_withdrawal.warning_text }} (Tedavi: {{ active_withdrawal.treatment_name }} — Bitiş: {{ active_withdrawal.withdrawal_end_date }})
+    </div>
+    {% endif %}
+
+    {% if animal.head_photo_path or animal.side_photo_path %}
+    <h2>Leke &amp; Profil Fotoğrafları</h2>
+    <div class="grid-2">
+      {% if animal.head_photo_path %}
+      <div class="photo-box"><img src="{{ animal.head_photo_path }}" alt="Baş/Alın Profili" /><div class="meta">Baş / Alın Leke Profili</div></div>
+      {% endif %}
+      {% if animal.side_photo_path %}
+      <div class="photo-box"><img src="{{ animal.side_photo_path }}" alt="Yan Profil" /><div class="meta">Yan Profil</div></div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <h2>Üreme ve Doğum Geçmişi</h2>
+    {% if animal.reproduction_events %}
+    <table>
+      <thead><tr><th>Tarih</th><th>Olay</th><th>Boğa / Tohum</th><th>Sayı</th><th>Sonuç</th><th>Not</th></tr></thead>
+      <tbody>
+        {% for ev in animal.reproduction_events %}
+        <tr>
+          <td>{{ ev.event_date.isoformat() }}</td>
+          <td>{{ ev.event_type }}</td>
+          <td>{{ ev.bull_code or '-' }}</td>
+          <td>{{ ev.insemination_count }}</td>
+          <td>{{ ev.result }}</td>
+          <td>{{ ev.notes or '-' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="meta">Üreme kaydı bulunmuyor.</p>
+    {% endif %}
+
+    <h2>Sağlık, Aşı ve Tedavi Geçmişi</h2>
+    {% if animal.health_records %}
+    <table>
+      <thead><tr><th>Tarih</th><th>Tür</th><th>İşlem / İlaç</th><th>Arınma</th><th>Bitiş</th><th>Not</th></tr></thead>
+      <tbody>
+        {% for hr in animal.health_records %}
+        <tr>
+          <td>{{ hr.treatment_date.isoformat() }}</td>
+          <td>{{ hr.record_type }}</td>
+          <td>{{ hr.treatment_name }}</td>
+          <td>{{ hr.withdrawal_days }} gün</td>
+          <td>{{ hr.withdrawal_end_date.isoformat() if hr.withdrawal_end_date else '-' }}</td>
+          <td>{{ hr.notes or '-' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="meta">Sağlık/tedavi kaydı bulunmuyor.</p>
+    {% endif %}
+
+    <h2>Yaklaşan Otomatik Görevler</h2>
+    {% set open_tasks = animal.automated_tasks | selectattr('is_completed', 'equalto', false) | list %}
+    {% if open_tasks %}
+    <table>
+      <thead><tr><th>Hedef Tarih</th><th>Görev</th></tr></thead>
+      <tbody>
+        {% for t in open_tasks %}
+        <tr><td>{{ t.due_date.isoformat() }}</td><td>{{ t.task_type }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="meta">Bekleyen görev bulunmuyor.</p>
+    {% endif %}
+  </div>
+</body>
+</html>

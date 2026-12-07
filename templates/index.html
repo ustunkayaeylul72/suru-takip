@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="theme-color" content="#0f766e" />
+  <title>Akıllı Sürü Takip ve Karar Destek Sistemi</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/css/app.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <img src="/static/icons/icon.svg" alt="Sürü Takip" />
+      <div>
+        <div class="topbar-title">Akıllı Sürü Takip</div>
+        <div class="topbar-sub">Karar Destek &amp; Dijital Ahır Asistanı</div>
+      </div>
+    </div>
+    <span id="connectionStatus" class="status-pill">Çevrimiçi</span>
+  </header>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <main class="container">
+    <!-- ==================== EKRAN 1: AKILLI ANA EKRAN ==================== -->
+    <section id="view-dashboard" class="view-section active">
+      <div class="search-bar-wrap">
+        <input id="quickSearchInput" class="input" type="search"
+               placeholder="Küpe son 4 hane veya ad ara (örn. 1421)..." />
+        <button id="openQrScannerBtn" class="btn btn-primary" type="button" style="white-space:nowrap;">
+          QR Okut
+        </button>
+      </div>
+      <div id="quickSearchResults" class="card" style="display:none;"></div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Toplam Hayvan</div>
+          <div class="kpi-value" id="kpiTotalAnimals">-</div>
+          <div class="kpi-sub">Sürü mevcudu</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Aktif Sağmal</div>
+          <div class="kpi-value" id="kpiActiveMilking">-</div>
+          <div class="kpi-sub">Sağılan inekler</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Gebe Sayısı</div>
+          <div class="kpi-value" id="kpiPregnantCount">-</div>
+          <div class="kpi-sub">Doğrulanmış gebelik</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Hayvan Başı Süt</div>
+          <div class="kpi-value" id="kpiAvgMilk">-</div>
+          <div class="kpi-sub" id="kpiAvgMilkSub">Litre / gün</div>
+        </div>
+      </div>
+
+      <div id="criticalAlertsBand"></div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Bugün &amp; Yaklaşan Yapılacaklar</span>
+          <span class="badge badge-teal" id="tasksDueCount">0 görev</span>
+        </div>
+        <div id="todayTasksList">Yükleniyor...</div>
+      </div>
+    </section>
+
+    <!-- ==================== EKRAN 2: HAYVANLAR & 4 SEKMELİ PROFİL ==================== -->
+    <section id="view-animals" class="view-section">
+      <div id="animalsListContainer">
+        <div class="search-bar-wrap">
+          <input id="animalListSearch" class="input" type="search"
+                 placeholder="Küpe no, isim veya ırk ara..." />
+          <button id="openNewAnimalModalBtn" class="btn btn-primary" type="button" style="white-space:nowrap;">
+            + Hayvan
+          </button>
+        </div>
+
+        <div class="filter-pills" id="statusFilterPills">
+          <button class="pill active" data-status="">Tümü</button>
+          <button class="pill" data-status="Sağmal">Sağmal</button>
+          <button class="pill" data-status="Kuru">Kuru</button>
+          <button class="pill" data-status="Gebe">Gebe</button>
+          <button class="pill" data-status="Düve">Düve</button>
+          <button class="pill" data-status="Buzağı">Buzağı</button>
+          <button class="pill" data-status="Besi">Besi</button>
+        </div>
+
+        <div class="filter-pills" id="scoreFilterPills">
+          <button class="pill active" data-score="">Tüm Karneler</button>
+          <button class="pill" data-score="Kırmızı">Kırmızı</button>
+          <button class="pill" data-score="Sarı">Sarı</button>
+          <button class="pill" data-score="Yeşil">Yeşil</button>
+        </div>
+
+        <div id="animalsGrid" class="animal-grid"></div>
+      </div>
+
+      <!-- Bireysel Hayvan Profil Kartı -->
+      <div id="animalProfileContainer" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+          <button id="backToAnimalsBtn" class="btn btn-secondary btn-sm" type="button">
+            &larr; Sürü Listesine Dön
+          </button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a id="vetWhatsappBtn" class="btn btn-success btn-sm" target="_blank" rel="noopener">
+              WhatsApp Vet
+            </a>
+            <a id="vetPrintBtn" class="btn btn-outline btn-sm" target="_blank" rel="noopener">
+              Veteriner PDF / Yazdır
+            </a>
+          </div>
+        </div>
+
+        <div id="profileWithdrawalBanner"></div>
+
+        <div class="card">
+          <div class="profile-header">
+            <div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <h2 id="profEarTag" style="margin:0; font-size:1.4rem;">-</h2>
+                <span id="profName" style="font-size:1.1rem; color:var(--muted); font-weight:700;"></span>
+              </div>
+              <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">
+                <span id="profStatusBadge" class="badge badge-teal">-</span>
+                <span id="profScoreBadge" class="badge">-</span>
+                <span id="profBreedAge" class="badge badge-gray">-</span>
+              </div>
+              <div id="profPedigreeSummary" style="margin-top:8px; font-size:0.86rem; color:var(--muted);"></div>
+            </div>
+
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+              <div class="photo-pair">
+                <div class="profile-photo-box" id="profHeadPhotoBox" title="Baş/Alın Leke Profilini Büyüt">
+                  <span style="font-size:0.75rem; color:var(--muted); text-align:center; padding:6px;">Baş/Alın Fotoğrafı Yok</span>
+                  <div class="photo-caption">Baş / Alın</div>
+                </div>
+                <div class="profile-photo-box" id="profSidePhotoBox" title="Yan Profil Fotoğrafını Büyüt">
+                  <span style="font-size:0.75rem; color:var(--muted); text-align:center; padding:6px;">Yan Profil Fotoğrafı Yok</span>
+                  <div class="photo-caption">Yan Profil</div>
+                </div>
+              </div>
+              <div style="text-align:center; cursor:pointer;" id="profQrBox" title="QR Kodu Büyüt">
+                <img id="profQrImg" alt="Hayvan QR Kodu" style="width:92px; height:92px; border:1px solid var(--border); border-radius:8px; background:#fff;" />
+                <div style="font-size:0.7rem; color:var(--muted);">QR Büyüt</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4 Sekme Başlıkları -->
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="genel">1. Genel</button>
+          <button class="tab-btn" data-tab="ureme">2. Üreme</button>
+          <button class="tab-btn" data-tab="sut">3. Süt</button>
+          <button class="tab-btn" data-tab="saglik">4. Sağlık</button>
+        </div>
+
+        <!-- Sekme 1: Genel Bilgi & Soy Kütüğü -->
+        <div id="tab-genel" class="tab-panel active">
+          <div class="card">
+            <div class="card-title">Leke Fotoğraflarını Güncelle (Otomatik &le;800px WebP)</div>
+            <div class="form-grid form-grid-2">
+              <div>
+                <label class="field-label" for="uploadHeadPhoto">Baş / Alın Leke Fotoğrafı</label>
+                <input id="uploadHeadPhoto" class="input" type="file" accept="image/*" capture="environment" />
+              </div>
+              <div>
+                <label class="field-label" for="uploadSidePhoto">Yan Profil Fotoğrafı</label>
+                <input id="uploadSidePhoto" class="input" type="file" accept="image/*" capture="environment" />
+              </div>
+            </div>
+            <button id="savePhotosBtn" class="btn btn-primary btn-block" style="margin-top:10px;" type="button">
+              Fotoğrafları Sıkıştır ve Kaydet
+            </button>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Kimlik &amp; Soy Kütüğü Düzenle</div>
+            <form id="editAnimalForm" class="form-grid form-grid-2">
+              <div>
+                <label class="field-label">Küpe No</label>
+                <input class="input" name="ear_tag" required />
+              </div>
+              <div>
+                <label class="field-label">Adı (Opsiyonel)</label>
+                <input class="input" name="name" />
+              </div>
+              <div>
+                <label class="field-label">Irk</label>
+                <select class="select" name="breed">
+                  <option value="Holstein">Holstein</option>
+                  <option value="Simental">Simental</option>
+                  <option value="Montofon">Montofon</option>
+                  <option value="Jersey">Jersey</option>
+                  <option value="Melez">Melez</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label">Durum</label>
+                <select class="select" name="status">
+                  <option value="Sağmal">Sağmal</option>
+                  <option value="Kuru">Kuru</option>
+                  <option value="Gebe">Gebe</option>
+                  <option value="Düve">Düve</option>
+                  <option value="Buzağı">Buzağı</option>
+                  <option value="Besi">Besi</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label">Cinsiyet</label>
+                <select class="select" name="gender">
+                  <option value="Dişi">Dişi</option>
+                  <option value="Erkek">Erkek</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label">Doğum Tarihi</label>
+                <input class="input" type="date" name="birth_date" required />
+              </div>
+              <div>
+                <label class="field-label">Anne Küpe No</label>
+                <input class="input" name="mother_ear_tag" placeholder="TR-..." />
+              </div>
+              <div>
+                <label class="field-label">Baba Küpe / Tohum Kodu</label>
+                <input class="input" name="father_ear_tag" placeholder="BOGA-..." />
+              </div>
+              <div style="grid-column: 1 / -1;">
+                <button class="btn btn-primary btn-block" type="submit">Bilgileri Güncelle</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- Sekme 2: Üreme & Gebelik -->
+        <div id="tab-ureme" class="tab-panel">
+          <div class="card">
+            <div class="card-title">Üreme / Doğum Olayı Ekle</div>
+            <form id="addReproForm" class="form-grid form-grid-2">
+              <div>
+                <label class="field-label">Olay Türü</label>
+                <select class="select" name="event_type" id="reproEventType">
+                  <option value="Tohumlama">Tohumlama (5 Aşamalı Zincir Başlatır)</option>
+                  <option value="Gebelik Muayenesi">Gebelik Muayenesi</option>
+                  <option value="Kuruya Çıkarma">Kuruya Çıkarma</option>
+                  <option value="Doğum">Doğum (Anne Sağmal + Buzağı Zinciri)</option>
+                  <option value="Kızgınlık">Kızgınlık</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label">Tarih</label>
+                <input class="input" type="date" name="event_date" id="reproEventDate" required />
+              </div>
+              <div id="reproBullWrap">
+                <label class="field-label">Boğa / Tohum Kodu</label>
+                <input class="input" name="bull_code" id="reproBullCode" placeholder="Örn. BOGA-HOL-908" />
+                <div id="inbreedingLiveHint" style="font-size:0.8rem; margin-top:4px;"></div>
+              </div>
+              <div>
+                <label class="field-label">Sonuç</label>
+                <select class="select" name="result">
+                  <option value="Beklemede">Beklemede</option>
+                  <option value="Gebe">Gebe</option>
+                  <option value="Boş">Boş</option>
+                </select>
+              </div>
+              <div id="calvingCalfFields" style="display:none; grid-column:1 / -1; background:#f0fdfa; padding:12px; border-radius:12px; border:1px solid #99f6e4;">
+                <div style="font-weight:800; margin-bottom:8px; color:var(--primary-dark);">
+                  Tek Tuşla Yeni Buzağı Kartı Aç (Otomatik 4 Görev Zinciri)
+                </div>
+                <div class="form-grid form-grid-3">
+                  <div>
+                    <label class="field-label">Buzağı Küpe No</label>
+                    <input class="input" id="calfEarTag" placeholder="TR-35-..." />
+                  </div>
+                  <div>
+                    <label class="field-label">Buzağı Adı</label>
+                    <input class="input" id="calfName" placeholder="İsteğe bağlı" />
+                  </div>
+                  <div>
+                    <label class="field-label">Cinsiyet</label>
+                    <select class="select" id="calfGender">
+                      <option value="Dişi">Dişi</option>
+                      <option value="Erkek">Erkek</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div style="grid-column: 1 / -1;">
+                <label class="field-label">Notlar</label>
+                <input class="input" name="notes" placeholder="Veteriner veya tohumlama notu..." />
+              </div>
+              <div style="grid-column: 1 / -1;">
+                <button class="btn btn-primary btn-block" type="submit">Üreme Kaydını Kaydet</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Yaklaşan Biyolojik Takvim Çizelgesi</div>
+            <div id="profileTasksTimeline"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Üreme Kayıt Geçmişi</div>
+            <div id="profileReproHistory"></div>
+          </div>
+        </div>
+
+        <!-- Sekme 3: Süt & Verim -->
+        <div id="tab-sut" class="tab-panel">
+          <div class="card">
+            <div class="card-title">Bireysel Süt Ölçümü Ekle</div>
+            <form id="addIndivMilkForm" class="form-grid form-grid-3">
+              <div>
+                <label class="field-label">Tarih</label>
+                <input class="input" type="date" name="record_date" id="indivMilkDate" required />
+              </div>
+              <div>
+                <label class="field-label">Sabah (Litre)</label>
+                <input class="input" type="number" step="0.1" min="0" name="morning_liters" value="0" />
+              </div>
+              <div>
+                <label class="field-label">Akşam (Litre)</label>
+                <input class="input" type="number" step="0.1" min="0" name="evening_liters" value="0" />
+              </div>
+              <div style="grid-column: 1 / -1;">
+                <button class="btn btn-primary btn-block" type="submit">Bireysel Süt Ölçümünü Kaydet</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Sürü Ortalamasıyla Karşılaştırma</div>
+            <div class="chart-box">
+              <canvas id="animalMilkChart"></canvas>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Ölçüm Geçmişi</div>
+            <div id="profileMilkHistory"></div>
+          </div>
+        </div>
+
+        <!-- Sekme 4: Sağlık, Aşı & Görsel Takip -->
+        <div id="tab-saglik" class="tab-panel">
+          <div class="card">
+            <div class="card-title">Sağlık, İlaç / Aşı ve Lezyon Kaydı Ekle</div>
+            <form id="addHealthForm" class="form-grid form-grid-2">
+              <div>
+                <label class="field-label">Kayıt Türü</label>
+                <select class="select" name="record_type">
+                  <option value="Tedavi/İlaç">Tedavi / İlaç</option>
+                  <option value="Aşı">Aşı</option>
+                  <option value="Muayene">Muayene</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label">Tarih</label>
+                <input class="input" type="date" name="treatment_date" id="healthDate" required />
+              </div>
+              <div>
+                <label class="field-label">İlaç / Aşı / İşlem Adı</label>
+                <input class="input" name="treatment_name" required placeholder="Örn. Mastijet Fort" />
+              </div>
+              <div>
+                <label class="field-label">Süt/Et Arınma Süresi (Gün)</label>
+                <input class="input" type="number" min="0" name="withdrawal_days" value="0" />
+              </div>
+              <div style="grid-column: 1 / -1;">
+                <label class="field-label">Yara / Lezyon Fotoğrafı (Tarih Damgalı, &le;800px WebP)</label>
+                <input class="input" type="file" id="lesionPhotoInput" accept="image/*" capture="environment" />
+              </div>
+              <div style="grid-column: 1 / -1;">
+                <label class="field-label">Notlar</label>
+                <input class="input" name="notes" placeholder="Doz, uygulama bölgesi, gözlem..." />
+              </div>
+              <div style="grid-column: 1 / -1;">
+                <button class="btn btn-primary btn-block" type="submit">Sağlık Kaydını Ekle</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Tarih Damgalı Lezyon / Yara Galerisi</div>
+            <div id="lesionGallery" class="lesion-gallery"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Sağlık &amp; Arınma Geçmişi</div>
+            <div id="profileHealthHistory"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== EKRAN 3: GÜNLÜK SÜT & YEM GİRİŞİ ==================== -->
+    <section id="view-milk-feed" class="view-section">
+      <div class="card">
+        <div class="card-title">Günlük Tank Sütü Girişi</div>
+        <form id="tankMilkForm" class="form-grid form-grid-2">
+          <div>
+            <label class="field-label">Tarih</label>
+            <input class="input" type="date" name="record_date" id="tankMilkDate" required />
+          </div>
+          <div>
+            <label class="field-label">Aktif Sağmal Hayvan Sayısı</label>
+            <input class="input" type="number" min="1" name="active_milking_count" id="tankActiveCount" required />
+          </div>
+          <div>
+            <label class="field-label">Sabah Tank Sütü (Litre)</label>
+            <input class="input" type="number" step="0.5" min="0" name="morning_liters" id="tankMorning" value="0" required />
+          </div>
+          <div>
+            <label class="field-label">Akşam Tank Sütü (Litre)</label>
+            <input class="input" type="number" step="0.5" min="0" name="evening_liters" id="tankEvening" value="0" required />
+          </div>
+          <div style="grid-column: 1 / -1; display:flex; justify-content:space-between; align-items:center; background:var(--surface-alt); padding:10px 14px; border-radius:10px;">
+            <span>Hesaplanan Toplam &amp; Ortalama:</span>
+            <strong id="tankLivePreview">0 L (0 L / hayvan)</strong>
+          </div>
+          <div style="grid-column: 1 / -1;">
+            <button class="btn btn-primary btn-block" type="submit">Tank Sütünü Kaydet</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="milkScreenAnomaly"></div>
+
+      <div class="card">
+        <div class="card-title">Son 14 Günlük Hayvan Başı Ortalama Süt (Chart.js)</div>
+        <div class="chart-box">
+          <canvas id="tank14DayChart"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Günlük Kârlılık &amp; Brüt Marj Özeti</span>
+        </div>
+        <div id="profitabilitySummary"></div>
+        <div style="display:flex; gap:8px; margin-top:10px; align-items:flex-end;">
+          <div style="flex:1;">
+            <label class="field-label" for="milkPriceInput">Süt Satış Fiyatı (TL / Litre)</label>
+            <input id="milkPriceInput" class="input" type="number" step="0.1" min="0" />
+          </div>
+          <button id="saveMilkPriceBtn" class="btn btn-outline" type="button">Fiyatı Güncelle</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Yem Stok Kartları</span>
+          <button id="toggleAddFeedBtn" class="btn btn-outline btn-sm" type="button">+ Yem Ekle</button>
+        </div>
+
+        <form id="addFeedForm" class="form-grid form-grid-2" style="display:none; margin-bottom:14px; padding:12px; background:var(--surface-alt); border-radius:12px;">
+          <div>
+            <label class="field-label">Yem Adı</label>
+            <input class="input" name="feed_name" required placeholder="Örn. Buzağı Başlangıç Yemi" />
+          </div>
+          <div>
+            <label class="field-label">Mevcut Stok (kg)</label>
+            <input class="input" type="number" step="1" min="0" name="current_stock_kg" required />
+          </div>
+          <div>
+            <label class="field-label">Günlük Tüketim (kg)</label>
+            <input class="input" type="number" step="0.5" min="0" name="daily_consumption_kg" required />
+          </div>
+          <div>
+            <label class="field-label">Birim Fiyat (TL/kg)</label>
+            <input class="input" type="number" step="0.1" min="0" name="unit_price_per_kg" required />
+          </div>
+          <div style="grid-column: 1 / -1;">
+            <button class="btn btn-primary btn-block" type="submit">Yem Kalemini Kaydet</button>
+          </div>
+        </form>
+
+        <div id="feedInventoryList"></div>
+      </div>
+    </section>
+
+    <!-- ==================== EKRAN 4: TOPLU İŞLEM MODU ==================== -->
+    <section id="view-bulk" class="view-section">
+      <div class="card">
+        <div class="card-title">Toplu Aşı &amp; Tedavi Tanımlama</div>
+        <form id="bulkHealthForm" class="form-grid form-grid-2">
+          <div>
+            <label class="field-label">Hedef Hayvan Grubu</label>
+            <select class="select" id="bulkTargetStatus" name="target_status">
+              <option value="Sağmal">Tüm Sağmallar</option>
+              <option value="Buzağı">Tüm Buzağılar</option>
+              <option value="Düve">Tüm Düveler</option>
+              <option value="Kuru">Tüm Kuru İnekler</option>
+              <option value="Gebe">Tüm Gebeler</option>
+              <option value="Besi">Tüm Besi Hayvanları</option>
+              <option value="Tümü">Tüm Sürü</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">İşlem Türü</label>
+            <select class="select" name="record_type">
+              <option value="Aşı">Toplu Aşı</option>
+              <option value="Tedavi/İlaç">Toplu İlaç / Parazit</option>
+              <option value="Muayene">Toplu Muayene</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Aşı / İlaç Adı</label>
+            <input class="input" name="treatment_name" required placeholder="Örn. Şap Aşısı veya İç-Dış Parazit" />
+          </div>
+          <div>
+            <label class="field-label">Uygulama Tarihi</label>
+            <input class="input" type="date" name="treatment_date" id="bulkDate" required />
+          </div>
+          <div>
+            <label class="field-label">Süt/Et Arınma Süresi (Gün)</label>
+            <input class="input" type="number" min="0" name="withdrawal_days" value="0" />
+          </div>
+          <div>
+            <label class="field-label">Not</label>
+            <input class="input" name="notes" placeholder="Örn. Bahar dönemi toplu uygulama" />
+          </div>
+          <div style="grid-column: 1 / -1;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <span class="field-label" style="margin:0;">Seçili Hayvanlar (<span id="bulkSelectedCount">0</span>)</span>
+              <button type="button" id="bulkSelectAllBtn" class="btn btn-secondary btn-sm">Tümünü İşaretle / Kaldır</button>
+            </div>
+            <div id="bulkAnimalsChecklist" style="max-height:240px; overflow-y:auto; border:1px solid var(--border); border-radius:12px; padding:8px; background:var(--surface-alt);"></div>
+          </div>
+          <div style="grid-column: 1 / -1;">
+            <button class="btn btn-primary btn-block" type="submit">Seçili Hayvanlara Toplu Uygula</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <!-- Alt Gezinme Çubuğu -->
+  <nav class="bottom-nav" aria-label="Ana Menü">
+    <button class="nav-item active" data-view="dashboard" type="button">
+      <span class="nav-icon">&#9733;</span>
+      <span>Özet</span>
+    </button>
+    <button class="nav-item" data-view="animals" type="button">
+      <span class="nav-icon">&#128004;</span>
+      <span>Hayvanlar</span>
+    </button>
+    <button class="nav-item" data-view="milk-feed" type="button">
+      <span class="nav-icon">&#129371;</span>
+      <span>Süt &amp; Yem</span>
+    </button>
+    <button class="nav-item" data-view="bulk" type="button">
+      <span class="nav-icon">&#9989;</span>
+      <span>Toplu İşlem</span>
+    </button>
+  </nav>
+
+  <!-- ==================== MODALLAR ==================== -->
+  <!-- Yeni Hayvan Modalı -->
+  <div id="newAnimalModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="card-title">
+        <span>Yeni Hayvan Kartı Aç</span>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('newAnimalModal')" type="button">Kapat</button>
+      </div>
+      <form id="newAnimalForm" class="form-grid">
+        <div>
+          <label class="field-label">Küpe No *</label>
+          <input class="input" name="ear_tag" required placeholder="TR-35-..." />
+        </div>
+        <div>
+          <label class="field-label">Adı (İsteğe Bağlı)</label>
+          <input class="input" name="name" placeholder="Örn. Gülkız" />
+        </div>
+        <div class="form-grid form-grid-2">
+          <div>
+            <label class="field-label">Irk</label>
+            <select class="select" name="breed">
+              <option value="Holstein">Holstein</option>
+              <option value="Simental">Simental</option>
+              <option value="Montofon">Montofon</option>
+              <option value="Jersey">Jersey</option>
+              <option value="Melez">Melez</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Cinsiyet</label>
+            <select class="select" name="gender">
+              <option value="Dişi">Dişi</option>
+              <option value="Erkek">Erkek</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid form-grid-2">
+          <div>
+            <label class="field-label">Doğum Tarihi</label>
+            <input class="input" type="date" name="birth_date" id="newAnimalBirthDate" required />
+          </div>
+          <div>
+            <label class="field-label">Durum</label>
+            <select class="select" name="status">
+              <option value="Sağmal">Sağmal</option>
+              <option value="Düve">Düve</option>
+              <option value="Gebe">Gebe</option>
+              <option value="Kuru">Kuru</option>
+              <option value="Buzağı">Buzağı</option>
+              <option value="Besi">Besi</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid form-grid-2">
+          <div>
+            <label class="field-label">Anne Küpe No</label>
+            <input class="input" name="mother_ear_tag" placeholder="TR-..." />
+          </div>
+          <div>
+            <label class="field-label">Baba / Tohum Kodu</label>
+            <input class="input" name="father_ear_tag" placeholder="BOGA-..." />
+          </div>
+        </div>
+        <div class="form-grid form-grid-2">
+          <div>
+            <label class="field-label">Baş / Alın Fotoğrafı</label>
+            <input class="input" type="file" id="newHeadPhoto" accept="image/*" capture="environment" />
+          </div>
+          <div>
+            <label class="field-label">Yan Profil Fotoğrafı</label>
+            <input class="input" type="file" id="newSidePhoto" accept="image/*" capture="environment" />
+          </div>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit">Hayvanı Kaydet</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- QR Tarayıcı Modalı -->
+  <div id="qrModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="card-title">
+        <span>Hayvan QR Kodu Okut</span>
+        <button class="btn btn-secondary btn-sm" id="closeQrModalBtn" type="button">Kapat</button>
+      </div>
+      <video id="qrVideo" playsinline style="width:100%; border-radius:12px; background:#111827; max-height:260px;"></video>
+      <p id="qrStatusText" style="font-size:0.88rem; color:var(--muted); margin:10px 0;"></p>
+      <div style="display:flex; gap:8px;">
+        <input id="qrManualInput" class="input" placeholder="QR kodu veya küpe son 4 hane..." />
+        <button id="qrManualResolveBtn" class="btn btn-primary" type="button">Aç</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Akrabalı Yetiştirme Uyarı Modalı -->
+  <div id="inbreedingModal" class="modal-backdrop">
+    <div class="modal-box" style="border:3px solid var(--red);">
+      <div class="card-title" style="color:var(--red);">
+        <span>AKRABALI YETİŞTİRME UYARISI</span>
+      </div>
+      <div id="inbreedingModalBody" style="margin-bottom:16px; font-weight:600;"></div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button id="cancelInbreedingBtn" class="btn btn-secondary" style="flex:1;" type="button">İptal Et (Başka Boğa Seç)</button>
+        <button id="confirmInbreedingBtn" class="btn btn-danger" style="flex:1;" type="button">Riski Bilerek Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Görsel / QR Büyütme Modalı -->
+  <div id="lightboxModal" class="modal-backdrop" onclick="closeModal('lightboxModal')">
+    <div class="modal-box" style="text-align:center;" onclick="event.stopPropagation()">
+      <div class="card-title">
+        <span id="lightboxTitle">Önizleme</span>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('lightboxModal')" type="button">Kapat</button>
+      </div>
+      <div id="lightboxContent"></div>
+    </div>
+  </div>
+
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/image_utils.js"></script>
+  <script src="/static/js/qr_scanner.js"></script>
+  <script src="/static/js/charts.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+"""Yem stok ve günlük kârlılık takibi API rotaları."""
+
+from flask import Blueprint, jsonify, request
+
+from models import FeedInventory, db
+from services.rules_engine import (
+    calculate_feed_profitability_summary,
+    update_feed_days_left,
+)
+
+feed_bp = Blueprint("feeds", __name__)
+
+
+@feed_bp.route("/api/feeds", methods=["GET"])
+def list_feeds():
+    """Yem stok kalemlerini ve günlük maliyet/gelir özetini döndürür."""
+    feeds = FeedInventory.query.order_by(FeedInventory.estimated_days_left.asc()).all()
+    return jsonify(
+        {
+            "feeds": [f.to_dict() for f in feeds],
+            "profitability": calculate_feed_profitability_summary(),
+        }
+    )
+
+
+@feed_bp.route("/api/feeds", methods=["POST"])
+def create_or_upsert_feed():
+    """Yeni yem kalemi ekler veya mevcut yem stokunu günceller."""
+    data = request.get_json(silent=True) or {}
+    feed_name = (data.get("feed_name") or "").strip()
+    if not feed_name:
+        return jsonify({"error": "Yem adı zorunludur."}), 400
+
+    stock = float(data.get("current_stock_kg") or 0.0)
+    daily = float(data.get("daily_consumption_kg") or 0.0)
+    price = float(data.get("unit_price_per_kg") or 0.0)
+    if stock < 0 or daily < 0 or price < 0:
+        return jsonify({"error": "Stok, tüketim ve fiyat negatif olamaz."}), 400
+
+    feed = FeedInventory.query.filter_by(feed_name=feed_name).first()
+    if not feed:
+        feed = FeedInventory(
+            feed_name=feed_name,
+            current_stock_kg=stock,
+            daily_consumption_kg=daily,
+            unit_price_per_kg=price,
+        )
+        db.session.add(feed)
+        status_code = 201
+    else:
+        feed.current_stock_kg = stock
+        feed.daily_consumption_kg = daily
+        feed.unit_price_per_kg = price
+        status_code = 200
+
+    update_feed_days_left(feed)
+    db.session.commit()
+    return (
+        jsonify(
+            {
+                "feed": feed.to_dict(),
+                "profitability": calculate_feed_profitability_summary(),
+            }
+        ),
+        status_code,
+    )
+
+
+@feed_bp.route("/api/feeds/<int:feed_id>", methods=["PUT"])
+def update_feed(feed_id: int):
+    """Yem stok, tüketim veya birim fiyat bilgisini günceller."""
+    feed = db.session.get(FeedInventory, feed_id)
+    if not feed:
+        return jsonify({"error": "Yem kalemi bulunamadı."}), 404
+
+    data = request.get_json(silent=True) or {}
+    for field in ("current_stock_kg", "daily_consumption_kg", "unit_price_per_kg"):
+        if field in data and data[field] not in (None, ""):
+            val = float(data[field])
+            if val < 0:
+                return jsonify({"error": "Sayısal değerler negatif olamaz."}), 400
+            setattr(feed, field, val)
+    if "feed_name" in data and data["feed_name"].strip():
+        feed.feed_name = data["feed_name"].strip()
+
+    update_feed_days_left(feed)
+    db.session.commit()
+    return jsonify(
+        {
+            "feed": feed.to_dict(),
+            "profitability": calculate_feed_profitability_summary(),
+        }
+    )
+
+
+@feed_bp.route("/api/feeds/<int:feed_id>", methods=["DELETE"])
+def delete_feed(feed_id: int):
+    """Yem kalemini siler."""
+    feed = db.session.get(FeedInventory, feed_id)
+    if not feed:
+        return jsonify({"error": "Yem kalemi bulunamadı."}), 404
+    db.session.delete(feed)
+    db.session.commit()
+    return jsonify({"deleted": True, "id": feed_id})

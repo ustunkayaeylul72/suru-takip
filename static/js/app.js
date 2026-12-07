@@ -1,0 +1,1108 @@
+/**
+ * Akıllı Sürü Takip ve Karar Destek Sistemi - Ön Yüz Uygulama Kontrolcüsü
+ */
+const AppState = {
+  animals: [],
+  currentAnimal: null,
+  statusFilter: "",
+  scoreFilter: "",
+  searchQuery: "",
+  pendingInbreedingPayload: null,
+};
+
+const todayStr = () => new Date().toISOString().slice(0, 10);
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function showToast(message, isError = false) {
+  const el = document.getElementById("toast");
+  el.textContent = message;
+  el.style.background = isError ? "#991b1b" : "#111827";
+  el.classList.add("show");
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => el.classList.remove("show"), 3200);
+}
+
+function openModal(id) {
+  document.getElementById(id).classList.add("open");
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove("open");
+}
+
+function updateConnectionBadge(fromCache = false) {
+  const pill = document.getElementById("connectionStatus");
+  if (!navigator.onLine || fromCache) {
+    pill.textContent = "Çevrimdışı Önbellek";
+    pill.classList.add("offline");
+  } else {
+    pill.textContent = "Çevrimiçi";
+    pill.classList.remove("offline");
+  }
+}
+
+function switchView(viewName) {
+  document.querySelectorAll(".view-section").forEach((s) => s.classList.remove("active"));
+  document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
+  document.getElementById(`view-${viewName}`).classList.add("active");
+  document.querySelector(`.nav-item[data-view="${viewName}"]`)?.classList.add("active");
+
+  if (viewName === "dashboard") loadDashboard();
+  if (viewName === "animals") {
+    showAnimalList();
+    loadAnimals();
+  }
+  if (viewName === "milk-feed") loadMilkAndFeedScreen();
+  if (viewName === "bulk") loadBulkScreen();
+}
+
+// =========================================================================
+// EKRAN 1: AKILLI ANA EKRAN
+// =========================================================================
+async function loadDashboard() {
+  try {
+    const { data, fromCache } = await apiRequest("/api/dashboard", {}, "dashboard");
+    updateConnectionBadge(fromCache);
+
+    const kpi = data.summary_cards;
+    document.getElementById("kpiTotalAnimals").textContent = kpi.total_animals;
+    document.getElementById("kpiActiveMilking").textContent = kpi.active_milking;
+    document.getElementById("kpiPregnantCount").textContent = kpi.pregnant_count;
+    document.getElementById("kpiAvgMilk").textContent = `${kpi.today_avg_milk_liters} L`;
+    document.getElementById("kpiAvgMilkSub").textContent = kpi.is_today_milk_entered
+      ? "Bugünkü tank ortalaması"
+      : `Son kayıt (${kpi.latest_milk_date || "-"})`;
+
+    renderCriticalAlerts(data.critical_alerts);
+    renderDashboardTasks(data.tasks_due);
+  } catch (err) {
+    showToast(err.message || "Özet verileri yüklenemedi.", true);
+  }
+}
+
+function renderCriticalAlerts(alerts) {
+  const container = document.getElementById("criticalAlertsBand");
+  const blocks = [];
+
+  (alerts.active_withdrawals || []).forEach((w) => {
+    blocks.push(`
+      <div class="alert-banner alert-red" style="cursor:pointer;" onclick="openAnimalById(${w.animal_id})">
+        <strong>SÜT ARINMA KİLİDİ (${escapeHtml(w.ear_tag)} ${w.animal_name ? "- " + escapeHtml(w.animal_name) : ""}):</strong>
+        ${escapeHtml(w.warning_text)}
+        <div style="font-size:0.8rem; margin-top:4px; opacity:0.9;">Tedavi: ${escapeHtml(w.treatment_name)} · Bitiş: ${escapeHtml(w.withdrawal_end_date)} (Kartı açmak için dokunun)</div>
+      </div>
+    `);
+  });
+
+  if (alerts.milk_anomaly && alerts.milk_anomaly.has_anomaly) {
+    blocks.push(`
+      <div class="alert-banner alert-orange" style="cursor:pointer;" onclick="switchView('milk-feed')">
+        <strong>TANK SÜTÜ "SESSİZ KAYIP" UYARISI:</strong>
+        ${escapeHtml(alerts.milk_anomaly.message)}
+      </div>
+    `);
+  }
+
+  (alerts.low_stock_feeds || []).forEach((f) => {
+    blocks.push(`
+      <div class="alert-banner alert-orange" style="cursor:pointer;" onclick="switchView('milk-feed')">
+        <strong>YEM STOK UYARISI (${escapeHtml(f.feed_name)}):</strong>
+        Tahmini <strong>${f.estimated_days_left} gün</strong> yetecek stok (${f.current_stock_kg} kg) kaldı. Sipariş planlayın.
+      </div>
+    `);
+  });
+
+  if (!blocks.length) {
+    blocks.push(`
+      <div class="alert-banner alert-green">
+        Sürüde aktif arınma kilidi, süt düşüş anomalisi veya kritik yem eksikliği bulunmuyor.
+      </div>
+    `);
+  }
+  container.innerHTML = blocks.join("");
+}
+
+function renderDashboardTasks(tasks) {
+  const listEl = document.getElementById("todayTasksList");
+  document.getElementById("tasksDueCount").textContent = `${tasks.length} görev`;
+
+  if (!tasks.length) {
+    listEl.innerHTML = `<p style="color:var(--muted); margin:0;">Bugün ve önümüzdeki 3 gün için bekleyen görev yok.</p>`;
+    return;
+  }
+
+  listEl.innerHTML = tasks
+    .map((t) => {
+      let badgeText = "Bugün";
+      let badgeCls = "badge-teal";
+      if (t.days_offset < 0) {
+        badgeText = `${Math.abs(t.days_offset)} gün gecikmiş`;
+        badgeCls = "badge-red";
+      } else if (t.days_offset > 0) {
+        badgeText = `${t.days_offset} gün sonra`;
+        badgeCls = "badge-yellow";
+      }
+
+      return `
+        <div class="task-item ${escapeHtml(t.urgency)}">
+          <div style="cursor:pointer; flex:1;" onclick="openAnimalById(${t.animal_id})">
+            <div style="font-weight:800;">${escapeHtml(t.task_type)}</div>
+            <div style="font-size:0.86rem; color:var(--muted);">
+              <strong>${escapeHtml(t.animal_ear_tag)}</strong> ${t.animal_name ? "(" + escapeHtml(t.animal_name) + ")" : ""} · Tarih: ${escapeHtml(t.due_date)}
+            </div>
+            <span class="badge ${badgeCls}" style="margin-top:4px;">${badgeText}</span>
+          </div>
+          <button class="btn btn-success btn-sm" type="button" onclick="completeTask(${t.id})">
+            Tamamlandı
+          </button>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function completeTask(taskId) {
+  try {
+    await apiRequest(`/api/tasks/${taskId}/toggle`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ is_completed: true }),
+    });
+    showToast("Görev tamamlandı olarak işaretlendi.");
+    loadDashboard();
+    if (AppState.currentAnimal) {
+      openAnimalById(AppState.currentAnimal.id, false);
+    }
+  } catch (err) {
+    showToast(err.message || "Görev güncellenemedi.", true);
+  }
+}
+
+async function handleQuickSearch(val) {
+  const box = document.getElementById("quickSearchResults");
+  const q = val.trim();
+  if (!q) {
+    box.style.display = "none";
+    box.innerHTML = "";
+    return;
+  }
+  try {
+    const { data } = await apiRequest(`/api/animals?q=${encodeURIComponent(q)}`, {}, `search_${q}`);
+    box.style.display = "block";
+    if (!data.length) {
+      box.innerHTML = `<div style="color:var(--muted);">"${escapeHtml(q)}" ile eşleşen hayvan bulunamadı.</div>`;
+      return;
+    }
+    box.innerHTML = data
+      .slice(0, 6)
+      .map(
+        (a) => `
+        <div class="task-item" style="cursor:pointer;" onclick="openAnimalById(${a.id})">
+          <div>
+            <strong>${escapeHtml(a.ear_tag)}</strong> ${a.name ? "— " + escapeHtml(a.name) : ""}
+            <div style="font-size:0.82rem; color:var(--muted);">${escapeHtml(a.breed)} · ${escapeHtml(a.status)}</div>
+          </div>
+          <span class="badge badge-${escapeHtml(a.score_status)}">${escapeHtml(a.score_status)}</span>
+        </div>
+      `
+      )
+      .join("");
+  } catch (_) {}
+}
+
+// =========================================================================
+// EKRAN 2: HAYVANLAR VE 4 SEKMELİ PROFİL KARTI
+// =========================================================================
+async function loadAnimals() {
+  const params = new URLSearchParams();
+  if (AppState.searchQuery) params.set("q", AppState.searchQuery);
+  if (AppState.statusFilter) params.set("status", AppState.statusFilter);
+  if (AppState.scoreFilter) params.set("score", AppState.scoreFilter);
+
+  const qs = params.toString();
+  const url = "/api/animals" + (qs ? `?${qs}` : "");
+  try {
+    const { data, fromCache } = await apiRequest(url, {}, `animals_${qs || "all"}`);
+    updateConnectionBadge(fromCache);
+    AppState.animals = data;
+    renderAnimalsGrid(data);
+  } catch (err) {
+    showToast(err.message || "Hayvan listesi yüklenemedi.", true);
+  }
+}
+
+async function renderAnimalsGrid(animals) {
+  const grid = document.getElementById("animalsGrid");
+  if (!animals.length) {
+    grid.innerHTML = `<div class="card">Kriterlere uygun hayvan bulunamadı.</div>`;
+    return;
+  }
+
+  const cards = await Promise.all(
+    animals.map(async (a) => {
+      const thumbSrc = a.head_photo_path
+        ? await ImageUtils.getPhotoSrc(a.head_photo_path)
+        : a.side_photo_path
+        ? await ImageUtils.getPhotoSrc(a.side_photo_path)
+        : "";
+      const lockBadge = a.active_withdrawal
+        ? `<div style="color:var(--red); font-size:0.78rem; font-weight:800; margin-top:4px;">ARINMA KİLİDİ (${a.active_withdrawal.remaining_days} gün)</div>`
+        : "";
+      return `
+        <button type="button" class="animal-card ${a.active_withdrawal ? "has-lock" : ""}" onclick="openAnimalById(${a.id})">
+          ${
+            thumbSrc
+              ? `<img class="animal-thumb" src="${escapeHtml(thumbSrc)}" alt="${escapeHtml(a.ear_tag)}" />`
+              : `<div class="animal-thumb">${escapeHtml((a.ear_tag || "").slice(-4))}</div>`
+          }
+          <div style="flex:1; min-width:0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <strong style="font-size:1rem;">${escapeHtml(a.ear_tag)}</strong>
+              <span class="badge badge-${escapeHtml(a.score_status)}">${escapeHtml(a.score_status)}</span>
+            </div>
+            <div style="font-size:0.88rem; color:var(--text); font-weight:600;">
+              ${a.name ? escapeHtml(a.name) + " · " : ""}${escapeHtml(a.breed)}
+            </div>
+            <div style="font-size:0.8rem; color:var(--muted);">
+              ${escapeHtml(a.status)} · ${escapeHtml(a.age_label)}
+            </div>
+            ${lockBadge}
+          </div>
+        </button>
+      `;
+    })
+  );
+  grid.innerHTML = cards.join("");
+}
+
+function showAnimalList() {
+  document.getElementById("animalsListContainer").style.display = "block";
+  document.getElementById("animalProfileContainer").style.display = "none";
+}
+
+async function openAnimalById(animalId, switchToTabView = true) {
+  if (switchToTabView) {
+    document.querySelectorAll(".view-section").forEach((s) => s.classList.remove("active"));
+    document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
+    document.getElementById("view-animals").classList.add("active");
+    document.querySelector('.nav-item[data-view="animals"]')?.classList.add("active");
+  }
+
+  try {
+    const { data: animal, fromCache } = await apiRequest(
+      `/api/animals/${animalId}`,
+      {},
+      `animal_${animalId}`
+    );
+    updateConnectionBadge(fromCache);
+    AppState.currentAnimal = animal;
+    document.getElementById("animalsListContainer").style.display = "none";
+    document.getElementById("animalProfileContainer").style.display = "block";
+    await renderAnimalProfile(animal);
+  } catch (err) {
+    showToast(err.message || "Hayvan profili açılamadı.", true);
+  }
+}
+
+async function renderAnimalProfile(animal) {
+  document.getElementById("profEarTag").textContent = animal.ear_tag;
+  document.getElementById("profName").textContent = animal.name ? `(${animal.name})` : "";
+  document.getElementById("profStatusBadge").textContent = animal.status;
+
+  const scoreBadge = document.getElementById("profScoreBadge");
+  scoreBadge.className = `badge badge-${animal.score_status}`;
+  const scoreLabel =
+    animal.score_status === "Yeşil"
+      ? "Yeşil (Verimli)"
+      : animal.score_status === "Sarı"
+      ? "Sarı (İzlenmeli)"
+      : "Kırmızı (İnceleme Gerekli)";
+  scoreBadge.textContent = `Karne: ${scoreLabel}`;
+
+  document.getElementById("profBreedAge").textContent = `${animal.breed} · ${animal.gender} · ${animal.age_label}`;
+  document.getElementById("profPedigreeSummary").textContent =
+    `Anne: ${animal.mother_ear_tag || "Bilinmiyor"}  |  Baba / Tohum: ${animal.father_ear_tag || "Bilinmiyor"}`;
+
+  // WhatsApp & Veteriner Raporu
+  document.getElementById("vetPrintBtn").href = `/animals/${animal.id}/vet-report`;
+  const waLines = [
+    `Veteriner Hayvan Özeti`,
+    `Küpe: ${animal.ear_tag} (${animal.name || "-"})`,
+    `Irk/Yaş: ${animal.breed} / ${animal.age_label}`,
+    `Durum: ${animal.status} | Karne: ${animal.score_status}`,
+  ];
+  if (animal.active_withdrawal) {
+    waLines.push(`UYARI: ${animal.active_withdrawal.warning_text}`);
+  }
+  document.getElementById("vetWhatsappBtn").href =
+    `https://wa.me/?text=${encodeURIComponent(waLines.join("\n"))}`;
+
+  // Aktif arınma kilidi bandı
+  const lockBanner = document.getElementById("profileWithdrawalBanner");
+  lockBanner.innerHTML = animal.active_withdrawal
+    ? `<div class="alert-banner alert-red">
+         ${escapeHtml(animal.active_withdrawal.warning_text)}
+         <div style="font-size:0.82rem; margin-top:4px;">İlaç: ${escapeHtml(animal.active_withdrawal.treatment_name)} · Bitiş: ${escapeHtml(animal.active_withdrawal.withdrawal_end_date)}</div>
+       </div>`
+    : "";
+
+  // Baş/Alın & Yan Profil Fotoğrafları
+  const renderPhotoBox = async (boxId, path, label) => {
+    const box = document.getElementById(boxId);
+    if (path) {
+      const src = await ImageUtils.getPhotoSrc(path);
+      box.innerHTML = `<img src="${escapeHtml(src)}" alt="${escapeHtml(label)}" /><div class="photo-caption">${escapeHtml(label)}</div>`;
+      box.onclick = () => showLightbox(label, `<img src="${escapeHtml(src)}" style="max-width:100%; border-radius:12px;" />`);
+    } else {
+      box.innerHTML = `<span style="font-size:0.75rem; color:var(--muted); text-align:center; padding:6px;">${escapeHtml(label)} Yok</span><div class="photo-caption">${escapeHtml(label)}</div>`;
+      box.onclick = null;
+    }
+  };
+  await renderPhotoBox("profHeadPhotoBox", animal.head_photo_path, "Baş / Alın");
+  await renderPhotoBox("profSidePhotoBox", animal.side_photo_path, "Yan Profil");
+
+  // QR Kod SVG
+  const qrUrl = `/api/animals/${animal.id}/qr.svg`;
+  document.getElementById("profQrImg").src = qrUrl;
+  document.getElementById("profQrBox").onclick = () =>
+    showLightbox(
+      `QR Kod — ${animal.ear_tag}`,
+      `<img src="${qrUrl}" style="width:240px; height:240px;" /><p style="font-weight:700; margin-top:8px;">${escapeHtml(animal.qr_code_data)}</p>`
+    );
+
+  // Sekme 1 Formunu Doldur
+  const editForm = document.getElementById("editAnimalForm");
+  editForm.ear_tag.value = animal.ear_tag || "";
+  editForm.name.value = animal.name || "";
+  editForm.breed.value = animal.breed || "Holstein";
+  editForm.status.value = animal.status || "Sağmal";
+  editForm.gender.value = animal.gender || "Dişi";
+  editForm.birth_date.value = animal.birth_date || "";
+  editForm.mother_ear_tag.value = animal.mother_ear_tag || "";
+  editForm.father_ear_tag.value = animal.father_ear_tag || "";
+
+  // Sekme 2: Üreme & Görev Çizelgesi
+  const timelineEl = document.getElementById("profileTasksTimeline");
+  const tasks = animal.automated_tasks || [];
+  timelineEl.innerHTML = tasks.length
+    ? tasks
+        .map(
+          (t) => `
+        <div class="task-item" style="${t.is_completed ? "opacity:0.6;" : ""}">
+          <div>
+            <strong>${escapeHtml(t.task_type)}</strong>
+            <div style="font-size:0.84rem; color:var(--muted);">Hedef Tarih: ${escapeHtml(t.due_date)}</div>
+          </div>
+          <button class="btn ${t.is_completed ? "btn-secondary" : "btn-success"} btn-sm" type="button" onclick="toggleProfileTask(${t.id}, ${!t.is_completed})">
+            ${t.is_completed ? "Tamamlandı" : "Tamamla"}
+          </button>
+        </div>`
+        )
+        .join("")
+    : `<p style="color:var(--muted);">Henüz otomatik takvim görevi yok.</p>`;
+
+  const reproEl = document.getElementById("profileReproHistory");
+  const events = animal.reproduction_events || [];
+  reproEl.innerHTML = events.length
+    ? events
+        .map(
+          (e) => `
+        <div class="task-item">
+          <div>
+            <strong>${escapeHtml(e.event_type)}</strong> · <span>${escapeHtml(e.event_date)}</span>
+            <div style="font-size:0.84rem; color:var(--muted);">
+              ${e.bull_code ? "Boğa: " + escapeHtml(e.bull_code) + " · " : ""}
+              ${e.event_type === "Tohumlama" ? `${e.insemination_count}. Tohumlama · ` : ""}
+              Sonuç: <strong>${escapeHtml(e.result)}</strong>
+            </div>
+            ${e.notes ? `<div style="font-size:0.8rem; color:var(--muted);">${escapeHtml(e.notes)}</div>` : ""}
+          </div>
+        </div>`
+        )
+        .join("")
+    : `<p style="color:var(--muted);">Üreme kaydı bulunmuyor.</p>`;
+
+  // Sekme 3: Süt & Verim
+  const indivMilk = animal.milk_records || [];
+  MilkCharts.renderAnimalMilkComparisonChart(
+    document.getElementById("animalMilkChart"),
+    indivMilk,
+    animal.herd_avg_milk || 0
+  );
+  document.getElementById("profileMilkHistory").innerHTML = indivMilk.length
+    ? indivMilk
+        .map(
+          (m) => `
+        <div class="task-item">
+          <div><strong>${escapeHtml(m.record_date)}</strong> · Sabah ${m.morning_liters} L + Akşam ${m.evening_liters} L</div>
+          <strong>${m.total_liters} L</strong>
+        </div>`
+        )
+        .join("")
+    : `<p style="color:var(--muted);">Bireysel süt ölçümü girilmemiş (sürü tank ortalaması: ${animal.herd_avg_milk || 0} L).</p>`;
+
+  // Sekme 4: Sağlık & Lezyon Galerisi
+  const healthList = animal.health_records || [];
+  const lesions = healthList.filter((h) => h.lesion_photo_path);
+  const galleryEl = document.getElementById("lesionGallery");
+  if (lesions.length) {
+    const items = await Promise.all(
+      lesions.map(async (h) => {
+        const src = await ImageUtils.getPhotoSrc(h.lesion_photo_path);
+        return `
+          <div class="lesion-item" onclick="showLightbox('${escapeHtml(h.treatment_name)} (${escapeHtml(h.treatment_date)})', '<img src=&quot;${escapeHtml(src)}&quot; style=&quot;max-width:100%; border-radius:10px;&quot; />')">
+            <img src="${escapeHtml(src)}" alt="${escapeHtml(h.treatment_name)}" />
+            <div style="padding:6px 8px; font-size:0.78rem;">
+              <strong>${escapeHtml(h.treatment_date)}</strong><br/>
+              ${escapeHtml(h.treatment_name)}
+            </div>
+          </div>
+        `;
+      })
+    );
+    galleryEl.innerHTML = items.join("");
+  } else {
+    galleryEl.innerHTML = `<p style="color:var(--muted); grid-column:1/-1;">Henüz tarih damgalı lezyon fotoğrafı eklenmemiş.</p>`;
+  }
+
+  document.getElementById("profileHealthHistory").innerHTML = healthList.length
+    ? healthList
+        .map(
+          (h) => `
+        <div class="task-item" style="${h.is_withdrawal_active ? "border-left:5px solid var(--red);" : ""}">
+          <div>
+            <strong>${escapeHtml(h.record_type)}: ${escapeHtml(h.treatment_name)}</strong>
+            <div style="font-size:0.84rem; color:var(--muted);">Tarih: ${escapeHtml(h.treatment_date)} · Arınma: ${h.withdrawal_days} gün ${h.withdrawal_end_date ? `(Bitiş: ${escapeHtml(h.withdrawal_end_date)})` : ""}</div>
+            ${h.is_withdrawal_active ? `<span class="badge badge-red" style="margin-top:4px;">Tank Kilidi Aktif (${h.remaining_withdrawal_days} gün)</span>` : ""}
+            ${h.notes ? `<div style="font-size:0.8rem; color:var(--muted); margin-top:2px;">${escapeHtml(h.notes)}</div>` : ""}
+          </div>
+        </div>`
+        )
+        .join("")
+    : `<p style="color:var(--muted);">Sağlık kaydı bulunmuyor.</p>`;
+}
+
+function showLightbox(title, html) {
+  document.getElementById("lightboxTitle").textContent = title;
+  document.getElementById("lightboxContent").innerHTML = html;
+  openModal("lightboxModal");
+}
+
+async function toggleProfileTask(taskId, isCompleted) {
+  try {
+    await apiRequest(`/api/tasks/${taskId}/toggle`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ is_completed: isCompleted }),
+    });
+    showToast("Görev durumu güncellendi.");
+    openAnimalById(AppState.currentAnimal.id, false);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+// =========================================================================
+// EKRAN 3: GÜNLÜK SÜT & YEM GİRİŞİ
+// =========================================================================
+async function loadMilkAndFeedScreen() {
+  try {
+    const [{ data: dash }, { data: milkData }, { data: feedData }] = await Promise.all([
+      apiRequest("/api/dashboard", {}, "dashboard"),
+      apiRequest("/api/milk?scope=S%C3%BCr%C3%BC+Tank+Toplam%C4%B1&days=14", {}, "milk_tank_14d"),
+      apiRequest("/api/feeds", {}, "feeds"),
+    ]);
+
+    const activeCountInput = document.getElementById("tankActiveCount");
+    if (!activeCountInput.value) {
+      activeCountInput.value = dash.summary_cards.active_milking || 1;
+    }
+    updateTankLivePreview();
+
+    const anomEl = document.getElementById("milkScreenAnomaly");
+    anomEl.innerHTML =
+      milkData.anomaly && milkData.anomaly.has_anomaly
+        ? `<div class="alert-banner alert-orange"><strong>SESSİZ KAYIP ANOMALİSİ:</strong> ${escapeHtml(milkData.anomaly.message)}</div>`
+        : "";
+
+    MilkCharts.renderTank14DayChart(
+      document.getElementById("tank14DayChart"),
+      milkData.records || []
+    );
+
+    renderProfitability(feedData.profitability);
+    renderFeedsList(feedData.feeds || []);
+  } catch (err) {
+    showToast(err.message || "Süt ve yem verileri alınamadı.", true);
+  }
+}
+
+function updateTankLivePreview() {
+  const m = parseFloat(document.getElementById("tankMorning").value || "0");
+  const e = parseFloat(document.getElementById("tankEvening").value || "0");
+  const cnt = parseInt(document.getElementById("tankActiveCount").value || "0", 10);
+  const tot = m + e;
+  const avg = cnt > 0 ? (tot / cnt).toFixed(2) : "0.00";
+  document.getElementById("tankLivePreview").textContent = `${tot.toFixed(1)} L (${avg} L / hayvan)`;
+}
+
+function renderProfitability(p) {
+  if (!p) return;
+  document.getElementById("milkPriceInput").value = p.milk_price_per_liter;
+  const marginPositive = p.daily_gross_margin_tl >= 0;
+  document.getElementById("profitabilitySummary").innerHTML = `
+    <div class="kpi-grid" style="grid-template-columns:repeat(3, 1fr); margin-bottom:0;">
+      <div class="kpi-card" style="padding:10px;">
+        <div class="kpi-label">Günlük Süt Geliri</div>
+        <div class="kpi-value" style="font-size:1.3rem;">${p.daily_milk_revenue_tl.toLocaleString("tr-TR")} TL</div>
+        <div class="kpi-sub">${p.latest_tank_liters} L × ${p.milk_price_per_liter} TL</div>
+      </div>
+      <div class="kpi-card" style="padding:10px;">
+        <div class="kpi-label">Günlük Yem Gideri</div>
+        <div class="kpi-value" style="font-size:1.3rem; color:var(--orange);">${p.daily_feed_cost_tl.toLocaleString("tr-TR")} TL</div>
+        <div class="kpi-sub">Toplam rasyon maliyeti</div>
+      </div>
+      <div class="kpi-card" style="padding:10px;">
+        <div class="kpi-label">Günlük Brüt Marj</div>
+        <div class="kpi-value" style="font-size:1.3rem; color:${marginPositive ? "var(--green)" : "var(--red)"};">
+          ${p.daily_gross_margin_tl.toLocaleString("tr-TR")} TL
+        </div>
+        <div class="kpi-sub">Marj: %${p.gross_margin_pct}</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderFeedsList(feeds) {
+  const el = document.getElementById("feedInventoryList");
+  if (!feeds.length) {
+    el.innerHTML = `<p style="color:var(--muted);">Kayıtlı yem stoku yok.</p>`;
+    return;
+  }
+  el.innerHTML = feeds
+    .map((f) => {
+      const pct = Math.min(100, Math.round((f.estimated_days_left / 30) * 100));
+      const color = f.is_low_stock ? "#dc2626" : f.estimated_days_left <= 10 ? "#d97706" : "#16a34a";
+      return `
+        <div class="card" style="margin-bottom:10px; background:var(--surface-alt); ${f.is_low_stock ? "border:2px solid var(--red);" : ""}">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:1rem;">${escapeHtml(f.feed_name)}</strong>
+              ${f.is_low_stock ? `<span class="badge badge-red">Sipariş Zamanı!</span>` : ""}
+            </div>
+            <strong>${f.estimated_days_left >= 900 ? "∞" : f.estimated_days_left + " gün"} kaldı</strong>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" style="width:${pct}%; background:${color};"></div>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:0.84rem; color:var(--muted); flex-wrap:wrap; gap:6px;">
+            <span>Stok: <strong>${f.current_stock_kg} kg</strong> · Günlük: ${f.daily_consumption_kg} kg</span>
+            <span>Birim: ${f.unit_price_per_kg} TL/kg · Günlük Gider: <strong>${f.daily_cost_tl} TL</strong></span>
+          </div>
+          <div style="display:flex; gap:8px; margin-top:10px;">
+            <input type="number" step="10" min="0" class="input" id="feedStockInput_${f.id}" value="${f.current_stock_kg}" style="min-height:40px;" />
+            <button type="button" class="btn btn-outline btn-sm" onclick="quickUpdateFeedStock(${f.id})">Stok Güncelle</button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function quickUpdateFeedStock(feedId) {
+  const val = parseFloat(document.getElementById(`feedStockInput_${feedId}`).value || "0");
+  try {
+    await apiRequest(`/api/feeds/${feedId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ current_stock_kg: val }),
+    });
+    showToast("Yem stoku güncellendi.");
+    loadMilkAndFeedScreen();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+// =========================================================================
+// EKRAN 4: TOPLU İŞLEM MODU
+// =========================================================================
+async function loadBulkScreen() {
+  const status = document.getElementById("bulkTargetStatus").value;
+  const qs = status && status !== "Tümü" ? `?status=${encodeURIComponent(status)}` : "";
+  try {
+    const { data } = await apiRequest(`/api/animals${qs}`, {}, `bulk_${status}`);
+    const listEl = document.getElementById("bulkAnimalsChecklist");
+    if (!data.length) {
+      listEl.innerHTML = `<div style="padding:8px; color:var(--muted);">Bu statüde hayvan yok.</div>`;
+      updateBulkSelectedCount();
+      return;
+    }
+    listEl.innerHTML = data
+      .map(
+        (a) => `
+      <label style="display:flex; align-items:center; gap:10px; padding:8px; border-bottom:1px solid var(--border); cursor:pointer;">
+        <input type="checkbox" class="bulk-animal-chk" value="${a.id}" checked style="width:22px; height:22px;" onchange="updateBulkSelectedCount()" />
+        <span><strong>${escapeHtml(a.ear_tag)}</strong> ${a.name ? "- " + escapeHtml(a.name) : ""} (${escapeHtml(a.status)})</span>
+      </label>
+    `
+      )
+      .join("");
+    updateBulkSelectedCount();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+function updateBulkSelectedCount() {
+  const checked = document.querySelectorAll(".bulk-animal-chk:checked").length;
+  document.getElementById("bulkSelectedCount").textContent = checked;
+}
+
+// =========================================================================
+// OLAY DİNLEYİCİLERİ VE BAŞLATMA
+// =========================================================================
+document.addEventListener("DOMContentLoaded", () => {
+  // Tarih alanlarına bugünü ata
+  ["reproEventDate", "indivMilkDate", "healthDate", "tankMilkDate", "bulkDate", "newAnimalBirthDate"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = todayStr();
+  });
+
+  // Service Worker kaydı
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+  window.addEventListener("online", () => {
+    updateConnectionBadge(false);
+    loadDashboard();
+  });
+  window.addEventListener("offline", () => updateConnectionBadge(true));
+
+  // Alt gezinme
+  document.querySelectorAll(".nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+
+  // Hızlı arama
+  let searchTimer = null;
+  document.getElementById("quickSearchInput").addEventListener("input", (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => handleQuickSearch(e.target.value), 180);
+  });
+
+  // QR Modal
+  document.getElementById("openQrScannerBtn").addEventListener("click", () => {
+    openModal("qrModal");
+    QRScanner.start(
+      document.getElementById("qrVideo"),
+      document.getElementById("qrStatusText"),
+      async (rawCode) => {
+        closeModal("qrModal");
+        await resolveQrAndOpen(rawCode);
+      }
+    );
+  });
+  document.getElementById("closeQrModalBtn").addEventListener("click", () => {
+    QRScanner.stop();
+    closeModal("qrModal");
+  });
+  document.getElementById("qrManualResolveBtn").addEventListener("click", async () => {
+    const code = document.getElementById("qrManualInput").value.trim();
+    if (!code) return;
+    QRScanner.stop();
+    closeModal("qrModal");
+    await resolveQrAndOpen(code);
+  });
+
+  // Hayvanlar listesi filtreleri
+  document.getElementById("animalListSearch").addEventListener("input", (e) => {
+    AppState.searchQuery = e.target.value;
+    loadAnimals();
+  });
+  document.querySelectorAll("#statusFilterPills .pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      document.querySelectorAll("#statusFilterPills .pill").forEach((p) => p.classList.remove("active"));
+      pill.classList.add("active");
+      AppState.statusFilter = pill.dataset.status;
+      loadAnimals();
+    });
+  });
+  document.querySelectorAll("#scoreFilterPills .pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      document.querySelectorAll("#scoreFilterPills .pill").forEach((p) => p.classList.remove("active"));
+      pill.classList.add("active");
+      AppState.scoreFilter = pill.dataset.score;
+      loadAnimals();
+    });
+  });
+
+  // Profil sekmeleri
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+    });
+  });
+
+  document.getElementById("backToAnimalsBtn").addEventListener("click", () => {
+    AppState.currentAnimal = null;
+    showAnimalList();
+    loadAnimals();
+  });
+
+  // Yeni hayvan modalı & fotoğraf sıkıştırmalı kayıt
+  document.getElementById("openNewAnimalModalBtn").addEventListener("click", () => openModal("newAnimalModal"));
+  document.getElementById("newAnimalForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const fd = new FormData(form);
+    try {
+      const headFile = document.getElementById("newHeadPhoto").files[0];
+      const sideFile = document.getElementById("newSidePhoto").files[0];
+      if (headFile) {
+        const comp = await ImageUtils.compressImage(headFile);
+        fd.append("head_photo", comp.file);
+      }
+      if (sideFile) {
+        const comp = await ImageUtils.compressImage(sideFile);
+        fd.append("side_photo", comp.file);
+      }
+      const { data } = await apiRequest("/api/animals", { method: "POST", body: fd });
+      closeModal("newAnimalModal");
+      form.reset();
+      document.getElementById("newAnimalBirthDate").value = todayStr();
+      showToast(`${data.ear_tag} sürüye eklendi.`);
+      loadAnimals();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // Profil fotoğraf güncelleme (<=800px WebP + thumb önbellek)
+  document.getElementById("savePhotosBtn").addEventListener("click", async () => {
+    if (!AppState.currentAnimal) return;
+    const headFile = document.getElementById("uploadHeadPhoto").files[0];
+    const sideFile = document.getElementById("uploadSidePhoto").files[0];
+    if (!headFile && !sideFile) {
+      showToast("Lütfen en az bir fotoğraf seçin.", true);
+      return;
+    }
+    try {
+      const fd = new FormData();
+      let headThumb = null;
+      let sideThumb = null;
+      if (headFile) {
+        const comp = await ImageUtils.compressImage(headFile);
+        fd.append("head_photo", comp.file);
+        headThumb = comp.thumbDataUrl;
+      }
+      if (sideFile) {
+        const comp = await ImageUtils.compressImage(sideFile);
+        fd.append("side_photo", comp.file);
+        sideThumb = comp.thumbDataUrl;
+      }
+      const { data } = await apiRequest(`/api/animals/${AppState.currentAnimal.id}/photos`, {
+        method: "POST",
+        body: fd,
+      });
+      if (headThumb && data.head_photo_path) await ImageUtils.cachePhotoThumb(data.head_photo_path, headThumb);
+      if (sideThumb && data.side_photo_path) await ImageUtils.cachePhotoThumb(data.side_photo_path, sideThumb);
+      document.getElementById("uploadHeadPhoto").value = "";
+      document.getElementById("uploadSidePhoto").value = "";
+      showToast("Fotoğraflar 800x800 WebP olarak sıkıştırılıp kaydedildi.");
+      openAnimalById(AppState.currentAnimal.id, false);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // Profil genel bilgi güncelleme
+  document.getElementById("editAnimalForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!AppState.currentAnimal) return;
+    const payload = Object.fromEntries(new FormData(e.target).entries());
+    try {
+      await apiRequest(`/api/animals/${AppState.currentAnimal.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      showToast("Hayvan bilgileri güncellendi.");
+      openAnimalById(AppState.currentAnimal.id, false);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // Üreme olay türü değişimi (Doğumda buzağı alanını aç)
+  document.getElementById("reproEventType").addEventListener("change", (e) => {
+    document.getElementById("calvingCalfFields").style.display =
+      e.target.value === "Doğum" ? "block" : "none";
+  });
+
+  // Canlı akrabalı yetiştirme kontrolü
+  let inbreedTimer = null;
+  document.getElementById("reproBullCode").addEventListener("input", (e) => {
+    clearTimeout(inbreedTimer);
+    const hintEl = document.getElementById("inbreedingLiveHint");
+    const bull = e.target.value.trim();
+    if (!bull || !AppState.currentAnimal) {
+      hintEl.textContent = "";
+      return;
+    }
+    inbreedTimer = setTimeout(async () => {
+      try {
+        const { data } = await apiRequest("/api/reproduction/check-inbreeding", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ animal_id: AppState.currentAnimal.id, bull_code: bull }),
+        });
+        if (data.has_warning) {
+          hintEl.style.color = "var(--red)";
+          hintEl.style.fontWeight = "700";
+          hintEl.textContent = data.message;
+        } else {
+          hintEl.style.color = "var(--green)";
+          hintEl.style.fontWeight = "600";
+          hintEl.textContent = "Soy kütüğü kontrolü temiz (akrabalık tespit edilmedi).";
+        }
+      } catch (_) {}
+    }, 250);
+  });
+
+  // Üreme olayı gönderme
+  document.getElementById("addReproForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!AppState.currentAnimal) return;
+    const raw = Object.fromEntries(new FormData(e.target).entries());
+    const payload = {
+      animal_id: AppState.currentAnimal.id,
+      ...raw,
+      confirm_inbreeding: false,
+    };
+    const calfTag = document.getElementById("calfEarTag").value.trim();
+    if (raw.event_type === "Doğum" && calfTag) {
+      payload.calf = {
+        ear_tag: calfTag,
+        name: document.getElementById("calfName").value.trim(),
+        gender: document.getElementById("calfGender").value,
+      };
+    }
+    await submitReproductionPayload(payload, e.target);
+  });
+
+  document.getElementById("cancelInbreedingBtn").addEventListener("click", () => {
+    AppState.pendingInbreedingPayload = null;
+    closeModal("inbreedingModal");
+  });
+  document.getElementById("confirmInbreedingBtn").addEventListener("click", async () => {
+    if (!AppState.pendingInbreedingPayload) return;
+    const payload = { ...AppState.pendingInbreedingPayload, confirm_inbreeding: true };
+    closeModal("inbreedingModal");
+    await submitReproductionPayload(payload, document.getElementById("addReproForm"));
+    AppState.pendingInbreedingPayload = null;
+  });
+
+  // Bireysel süt kaydı
+  document.getElementById("addIndivMilkForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!AppState.currentAnimal) return;
+    const raw = Object.fromEntries(new FormData(e.target).entries());
+    try {
+      await apiRequest("/api/milk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          animal_id: AppState.currentAnimal.id,
+          record_scope: "Bireysel",
+          ...raw,
+        }),
+      });
+      showToast("Bireysel süt ölçümü kaydedildi.");
+      openAnimalById(AppState.currentAnimal.id, false);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // Sağlık & tarih damgalı lezyon fotoğrafı kaydı
+  document.getElementById("addHealthForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!AppState.currentAnimal) return;
+    const fd = new FormData(e.target);
+    fd.append("animal_id", AppState.currentAnimal.id);
+    try {
+      const lesionFile = document.getElementById("lesionPhotoInput").files[0];
+      let lesionThumb = null;
+      if (lesionFile) {
+        const comp = await ImageUtils.compressImage(lesionFile, {
+          stampDate: fd.get("treatment_date"),
+        });
+        fd.append("lesion_photo", comp.file);
+        lesionThumb = comp.thumbDataUrl;
+      }
+      const { data } = await apiRequest("/api/health", { method: "POST", body: fd });
+      if (lesionThumb && data.record?.lesion_photo_path) {
+        await ImageUtils.cachePhotoThumb(data.record.lesion_photo_path, lesionThumb);
+      }
+      e.target.reset();
+      document.getElementById("healthDate").value = todayStr();
+      showToast("Sağlık kaydı eklendi.");
+      openAnimalById(AppState.currentAnimal.id, false);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // Tank sütü canlı hesap ve kaydetme
+  ["tankMorning", "tankEvening", "tankActiveCount"].forEach((id) => {
+    document.getElementById(id).addEventListener("input", updateTankLivePreview);
+  });
+  document.getElementById("tankMilkForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const raw = Object.fromEntries(new FormData(e.target).entries());
+    try {
+      const { data } = await apiRequest("/api/milk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ record_scope: "Sürü Tank Toplamı", ...raw }),
+      });
+      showToast(
+        data.anomaly?.has_anomaly
+          ? "Tank sütü kaydedildi — DİKKAT: Verim düşüş anomalisi algılandı!"
+          : "Günlük tank sütü kaydedildi.",
+        Boolean(data.anomaly?.has_anomaly)
+      );
+      loadMilkAndFeedScreen();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // Süt fiyatı güncelleme
+  document.getElementById("saveMilkPriceBtn").addEventListener("click", async () => {
+    const price = parseFloat(document.getElementById("milkPriceInput").value || "0");
+    try {
+      await apiRequest("/api/settings/milk-price", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ milk_price_per_liter: price }),
+      });
+      showToast("Süt litre fiyatı güncellendi.");
+      loadMilkAndFeedScreen();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // Yeni yem ekleme
+  document.getElementById("toggleAddFeedBtn").addEventListener("click", () => {
+    const f = document.getElementById("addFeedForm");
+    f.style.display = f.style.display === "none" ? "grid" : "none";
+  });
+  document.getElementById("addFeedForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const raw = Object.fromEntries(new FormData(e.target).entries());
+    try {
+      await apiRequest("/api/feeds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(raw),
+      });
+      e.target.reset();
+      e.target.style.display = "none";
+      showToast("Yem kalemi kaydedildi.");
+      loadMilkAndFeedScreen();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // Toplu işlem modu
+  document.getElementById("bulkTargetStatus").addEventListener("change", loadBulkScreen);
+  document.getElementById("bulkSelectAllBtn").addEventListener("click", () => {
+    const chks = Array.from(document.querySelectorAll(".bulk-animal-chk"));
+    const allChecked = chks.every((c) => c.checked);
+    chks.forEach((c) => (c.checked = !allChecked));
+    updateBulkSelectedCount();
+  });
+  document.getElementById("bulkHealthForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const raw = Object.fromEntries(new FormData(e.target).entries());
+    const animalIds = Array.from(document.querySelectorAll(".bulk-animal-chk:checked")).map((c) =>
+      parseInt(c.value, 10)
+    );
+    if (!animalIds.length) {
+      showToast("En az bir hayvan seçmelisiniz.", true);
+      return;
+    }
+    try {
+      const { data } = await apiRequest("/api/health/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...raw, animal_ids: animalIds }),
+      });
+      showToast(`${data.created_count} hayvana toplu sağlık kaydı eklendi.`);
+      e.target.reset();
+      document.getElementById("bulkDate").value = todayStr();
+      loadBulkScreen();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // İlk açılış: Ana ekranı yükle
+  loadDashboard();
+});
+
+async function submitReproductionPayload(payload, formEl) {
+  try {
+    const { data } = await apiRequest("/api/reproduction", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    formEl.reset();
+    document.getElementById("reproEventDate").value = todayStr();
+    document.getElementById("calvingCalfFields").style.display = "none";
+    document.getElementById("inbreedingLiveHint").textContent = "";
+    const msg = data.created_calf
+      ? `Doğum kaydedildi ve ${data.created_calf.ear_tag} buzağı kartı otomatik açıldı!`
+      : `Üreme kaydı eklendi (${(data.created_tasks || []).length} otomatik görev oluşturuldu).`;
+    showToast(msg);
+    openAnimalById(AppState.currentAnimal.id, false);
+  } catch (err) {
+    if (err.status === 409 && err.data?.requires_confirmation) {
+      AppState.pendingInbreedingPayload = payload;
+      const warn = err.data.inbreeding_warning;
+      document.getElementById("inbreedingModalBody").innerHTML = `
+        <p>${escapeHtml(warn.message)}</p>
+        <p style="font-size:0.9rem; color:var(--muted);">Yakın kan bağı nedeniyle döl verimi düşüklüğü ve genetik kusur riski artar. Yine de devam etmek istiyor musunuz?</p>
+      `;
+      openModal("inbreedingModal");
+      return;
+    }
+    showToast(err.message, true);
+  }
+}
+
+async function resolveQrAndOpen(rawCode) {
+  try {
+    const { data } = await apiRequest(`/api/animals/by-qr/${encodeURIComponent(rawCode)}`);
+    openAnimalById(data.id);
+    showToast(`${data.ear_tag} profili açıldı.`);
+  } catch (err) {
+    showToast(err.message || "QR/Küpe bulunamadı.", true);
+  }
+}
