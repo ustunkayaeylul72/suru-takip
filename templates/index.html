@@ -9,8 +9,18 @@
   <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/static/css/app.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js" defer></script>
 </head>
-<body>
+<body class="pasture-labels-visible">
+  <div id="pastureBgLayer" aria-label="Canlı 3D Sürü Çayırı">
+    <div id="pastureCanvasHost"></div>
+    <div id="pastureLabels"></div>
+  </div>
+
+  <button id="exitPastureFullscreenBtn" class="btn btn-primary btn-sm" type="button">
+    Panele Dön
+  </button>
+
   <header class="topbar">
     <div class="topbar-brand">
       <img src="/static/icons/icon.svg" alt="Sürü Takip" />
@@ -19,7 +29,12 @@
         <div class="topbar-sub">Karar Destek &amp; Dijital Ahır Asistanı</div>
       </div>
     </div>
-    <span id="connectionStatus" class="status-pill">Çevrimiçi</span>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <button id="togglePastureFullscreenBtn" class="status-pill" type="button" style="border:none; color:#fff; cursor:pointer;">
+        3D Çayır
+      </button>
+      <span id="connectionStatus" class="status-pill">Çevrimiçi</span>
+    </div>
   </header>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -27,6 +42,20 @@
   <main class="container">
     <!-- ==================== EKRAN 1: AKILLI ANA EKRAN ==================== -->
     <section id="view-dashboard" class="view-section active">
+      <div class="pasture-stage-window" id="pastureStageWindow">
+        <div class="pasture-stage-bar">
+          <span class="pasture-stage-pill" id="pastureHerdCountPill">Canlı 3D Sürü Çayırı yükleniyor...</span>
+          <button type="button" id="stageFullscreenBtn" class="btn btn-primary btn-sm" style="min-height:34px; padding:4px 12px; pointer-events:auto;">
+            Tam Ekran Çayır
+          </button>
+        </div>
+        <div class="pasture-stage-bar">
+          <span class="pasture-stage-pill" style="background:rgba(15,118,110,0.82);">
+            Hayvana dokunun: bilgileri görün · Yavrular anneleriyle gezer
+          </span>
+        </div>
+      </div>
+
       <div class="search-bar-wrap">
         <input id="quickSearchInput" class="input" type="search"
                placeholder="Küpe son 4 hane veya ad ara (örn. 1421)..." />
@@ -671,6 +700,17 @@
     </div>
   </div>
 
+  <!-- Çayırdaki Hayvan Bilgi Kartı Modalı -->
+  <div id="pastureAnimalModal" class="modal-backdrop" onclick="closeModal('pastureAnimalModal')">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="card-title">
+        <span id="pastureModalTitle">Hayvan Bilgisi</span>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('pastureAnimalModal')" type="button">Kapat</button>
+      </div>
+      <div id="pastureModalBody"></div>
+    </div>
+  </div>
+
   <!-- Görsel / QR Büyütme Modalı -->
   <div id="lightboxModal" class="modal-backdrop" onclick="closeModal('lightboxModal')">
     <div class="modal-box" style="text-align:center;" onclick="event.stopPropagation()">
@@ -683,7 +723,7 @@
   </div>
 
   <script src="/static/js/demo_backend.js"></script>
-  <script src="/static/js/avatar_utils.js"></script>
+  <script src="/static/js/pasture_3d.js"></script>
   <script src="/static/js/api.js"></script>
   <script src="/static/js/image_utils.js"></script>
   <script src="/static/js/qr_scanner.js"></script>

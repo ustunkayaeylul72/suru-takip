@@ -53,18 +53,96 @@ function updateConnectionBadge(fromCache = false) {
 }
 
 function switchView(viewName) {
+  document.body.classList.remove("pasture-fullscreen");
+  document.body.classList.toggle("pasture-labels-visible", viewName === "dashboard");
   document.querySelectorAll(".view-section").forEach((s) => s.classList.remove("active"));
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
   document.getElementById(`view-${viewName}`).classList.add("active");
   document.querySelector(`.nav-item[data-view="${viewName}"]`)?.classList.add("active");
 
-  if (viewName === "dashboard") loadDashboard();
+  if (viewName === "dashboard") {
+    loadDashboard();
+    syncPastureHerd();
+  }
   if (viewName === "animals") {
     showAnimalList();
     loadAnimals();
   }
   if (viewName === "milk-feed") loadMilkAndFeedScreen();
   if (viewName === "bulk") loadBulkScreen();
+}
+
+function togglePastureFullscreen(force) {
+  const next = typeof force === "boolean" ? force : !document.body.classList.contains("pasture-fullscreen");
+  document.body.classList.toggle("pasture-fullscreen", next);
+  window.dispatchEvent(new Event("resize"));
+}
+
+async function syncPastureHerd() {
+  try {
+    const { data } = await apiRequest("/api/animals", {}, "animals_all");
+    AppState.animals = data;
+    if (typeof Pasture3D !== "undefined") {
+      Pasture3D.setAnimals(data);
+    }
+    const calfCount = data.filter((a) => a.status === "Buzağı").length;
+    const pill = document.getElementById("pastureHerdCountPill");
+    if (pill) {
+      pill.textContent = `${data.length} hayvan çayırda${calfCount ? ` (${calfCount} buzağı annesiyle)` : ""}`;
+    }
+  } catch (_) {}
+}
+
+function showPastureAnimalInfo(animal) {
+  const titleEl = document.getElementById("pastureModalTitle");
+  const bodyEl = document.getElementById("pastureModalBody");
+  titleEl.textContent = `${animal.ear_tag}${animal.name ? " — " + animal.name : ""}`;
+
+  const momTag = (animal.mother_ear_tag || "").toUpperCase();
+  const motherObj = momTag
+    ? AppState.animals.find((a) => (a.ear_tag || "").toUpperCase() === momTag)
+    : null;
+  const calves = AppState.animals.filter(
+    (a) => a.status === "Buzağı" && (a.mother_ear_tag || "").toUpperCase() === (animal.ear_tag || "").toUpperCase()
+  );
+
+  let familyNote = "";
+  if (animal.status === "Buzağı" && motherObj) {
+    familyNote = `<div style="margin-top:8px; padding:8px 10px; background:#f0fdfa; border-radius:10px; font-size:0.86rem; color:#115e59; font-weight:700;">Annesi ${escapeHtml(motherObj.ear_tag)}${motherObj.name ? " (" + escapeHtml(motherObj.name) + ")" : ""} ile çayırda geziyor</div>`;
+  } else if (calves.length) {
+    const calfNames = calves.map((c) => `${c.ear_tag}${c.name ? " (" + c.name + ")" : ""}`).join(", ");
+    familyNote = `<div style="margin-top:8px; padding:8px 10px; background:#f0fdfa; border-radius:10px; font-size:0.86rem; color:#115e59; font-weight:700;">Yavrusu ile geziyor: ${escapeHtml(calfNames)}</div>`;
+  }
+
+  const photoHtml = animal.head_photo_path
+    ? `<img src="${escapeHtml(animal.head_photo_path)}" alt="${escapeHtml(animal.ear_tag)}" style="width:84px; height:84px; border-radius:12px; object-fit:cover; border:1px solid var(--border); flex-shrink:0;" />`
+    : `<div class="animal-thumb" style="width:76px; height:76px;">${escapeHtml((animal.ear_tag || "").slice(-4))}</div>`;
+
+  const lockHtml = animal.active_withdrawal
+    ? `<div class="alert-banner alert-red" style="margin-top:10px; margin-bottom:0;">${escapeHtml(animal.active_withdrawal.warning_text)}</div>`
+    : "";
+
+  bodyEl.innerHTML = `
+    <div style="display:flex; gap:12px; align-items:center;">
+      ${photoHtml}
+      <div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+          <span class="badge badge-teal">${escapeHtml(animal.status)}</span>
+          <span class="badge badge-${escapeHtml(animal.score_status)}">Karne: ${escapeHtml(animal.score_status)}</span>
+        </div>
+        <div style="font-size:0.9rem; color:var(--text); font-weight:600;">${escapeHtml(animal.breed)} · ${escapeHtml(animal.gender)} · ${escapeHtml(animal.age_label)}</div>
+        <div style="font-size:0.82rem; color:var(--muted); margin-top:3px;">Anne: ${escapeHtml(animal.mother_ear_tag || "Bilinmiyor")} · Baba: ${escapeHtml(animal.father_ear_tag || "Bilinmiyor")}</div>
+      </div>
+    </div>
+    ${familyNote}
+    ${lockHtml}
+    <div style="display:flex; gap:8px; margin-top:14px;">
+      <button type="button" class="btn btn-primary btn-block" onclick="closeModal('pastureAnimalModal'); document.body.classList.remove('pasture-fullscreen'); openAnimalById(${animal.id});">
+        4 Sekmeli Profil Kartını Aç
+      </button>
+    </div>
+  `;
+  openModal("pastureAnimalModal");
 }
 
 // =========================================================================
@@ -209,12 +287,9 @@ async function handleQuickSearch(val) {
       .map(
         (a) => `
         <div class="task-item" style="cursor:pointer;" onclick="openAnimalById(${a.id})">
-          <div style="display:flex; align-items:center; gap:10px;">
-            <img src="${escapeHtml(a.head_photo_path || AnimalAvatar.toDataUri(a))}" alt="${escapeHtml(a.ear_tag)}" style="width:42px; height:42px; border-radius:10px; object-fit:cover; flex-shrink:0;" />
-            <div>
-              <strong>${escapeHtml(a.ear_tag)}</strong> ${a.name ? "— " + escapeHtml(a.name) : ""}
-              <div style="font-size:0.82rem; color:var(--muted);">${escapeHtml(a.breed)} · ${escapeHtml(a.status)} · ${escapeHtml(a.age_label)}</div>
-            </div>
+          <div>
+            <strong>${escapeHtml(a.ear_tag)}</strong> ${a.name ? "— " + escapeHtml(a.name) : ""}
+            <div style="font-size:0.82rem; color:var(--muted);">${escapeHtml(a.breed)} · ${escapeHtml(a.status)} · ${escapeHtml(a.age_label)}</div>
           </div>
           <span class="badge badge-${escapeHtml(a.score_status)}">${escapeHtml(a.score_status)}</span>
         </div>
@@ -239,6 +314,9 @@ async function loadAnimals() {
     const { data, fromCache } = await apiRequest(url, {}, `animals_${qs || "all"}`);
     updateConnectionBadge(fromCache);
     AppState.animals = data;
+    if (!qs && typeof Pasture3D !== "undefined") {
+      Pasture3D.setAnimals(data);
+    }
     renderAnimalsGrid(data);
   } catch (err) {
     showToast(err.message || "Hayvan listesi yüklenemedi.", true);
@@ -258,13 +336,17 @@ async function renderAnimalsGrid(animals) {
         ? await ImageUtils.getPhotoSrc(a.head_photo_path)
         : a.side_photo_path
         ? await ImageUtils.getPhotoSrc(a.side_photo_path)
-        : AnimalAvatar.toDataUri(a);
+        : "";
       const lockBadge = a.active_withdrawal
         ? `<div style="color:var(--red); font-size:0.78rem; font-weight:800; margin-top:4px;">ARINMA KİLİDİ (${a.active_withdrawal.remaining_days} gün)</div>`
         : "";
       return `
         <button type="button" class="animal-card ${a.active_withdrawal ? "has-lock" : ""}" onclick="openAnimalById(${a.id})">
-          <img class="animal-thumb" src="${escapeHtml(thumbSrc)}" alt="${escapeHtml(a.ear_tag)}" />
+          ${
+            thumbSrc
+              ? `<img class="animal-thumb" src="${escapeHtml(thumbSrc)}" alt="${escapeHtml(a.ear_tag)}" />`
+              : `<div class="animal-thumb">${escapeHtml((a.ear_tag || "").slice(-4))}</div>`
+          }
           <div style="flex:1; min-width:0;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
               <strong style="font-size:1rem;">${escapeHtml(a.ear_tag)}</strong>
@@ -366,24 +448,20 @@ async function renderAnimalProfile(animal) {
        </div>`
     : "";
 
-  // Baş/Alın & Yan Profil Fotoğrafları (Fotoğraf yoksa kimlik avatarı göster)
-  const renderPhotoBox = async (boxId, path, label, fallbackAvatar = false) => {
+  // Baş/Alın & Yan Profil Fotoğrafları
+  const renderPhotoBox = async (boxId, path, label) => {
     const box = document.getElementById(boxId);
     if (path) {
       const src = await ImageUtils.getPhotoSrc(path);
       box.innerHTML = `<img src="${escapeHtml(src)}" alt="${escapeHtml(label)}" /><div class="photo-caption">${escapeHtml(label)}</div>`;
       box.onclick = () => showLightbox(label, `<img src="${escapeHtml(src)}" style="max-width:100%; border-radius:12px;" />`);
-    } else if (fallbackAvatar) {
-      const avatarSrc = AnimalAvatar.toDataUri(animal);
-      box.innerHTML = `<img src="${escapeHtml(avatarSrc)}" alt="Kimlik Avatarı" /><div class="photo-caption">Kimlik Avatarı</div>`;
-      box.onclick = () => showLightbox(`Kimlik Avatarı — ${animal.ear_tag}`, `<img src="${escapeHtml(avatarSrc)}" style="width:220px; height:220px; border-radius:20px;" /><p style="font-size:0.86rem; color:var(--muted); margin-top:8px;">${escapeHtml(animal.breed)} · ${escapeHtml(animal.status)} · ${escapeHtml(animal.age_label)}</p>`);
     } else {
       box.innerHTML = `<span style="font-size:0.75rem; color:var(--muted); text-align:center; padding:6px;">${escapeHtml(label)} Yok</span><div class="photo-caption">${escapeHtml(label)}</div>`;
       box.onclick = null;
     }
   };
-  await renderPhotoBox("profHeadPhotoBox", animal.head_photo_path, "Baş / Alın", true);
-  await renderPhotoBox("profSidePhotoBox", animal.side_photo_path, "Yan Profil", false);
+  await renderPhotoBox("profHeadPhotoBox", animal.head_photo_path, "Baş / Alın");
+  await renderPhotoBox("profSidePhotoBox", animal.side_photo_path, "Yan Profil");
 
   // QR Kod SVG
   const qrUrl =
@@ -803,6 +881,7 @@ document.addEventListener("DOMContentLoaded", () => {
       document.getElementById("newAnimalBirthDate").value = todayStr();
       showToast(`${data.ear_tag} sürüye eklendi.`);
       loadAnimals();
+      syncPastureHerd();
     } catch (err) {
       showToast(err.message, true);
     }
@@ -1081,8 +1160,21 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // İlk açılış: Ana ekranı yükle
+  // Canlı 3D Sürü Çayırı başlatma & tam ekran kontrolleri
+  if (typeof Pasture3D !== "undefined") {
+    Pasture3D.init(
+      document.getElementById("pastureCanvasHost"),
+      document.getElementById("pastureLabels"),
+      (animal) => showPastureAnimalInfo(animal)
+    );
+  }
+  document.getElementById("togglePastureFullscreenBtn")?.addEventListener("click", () => togglePastureFullscreen());
+  document.getElementById("stageFullscreenBtn")?.addEventListener("click", () => togglePastureFullscreen(true));
+  document.getElementById("exitPastureFullscreenBtn")?.addEventListener("click", () => togglePastureFullscreen(false));
+
+  // İlk açılış: Ana ekranı ve çayırdaki sürüyü yükle
   loadDashboard();
+  syncPastureHerd();
 });
 
 async function submitReproductionPayload(payload, formEl) {
@@ -1101,6 +1193,7 @@ async function submitReproductionPayload(payload, formEl) {
       : `Üreme kaydı eklendi (${(data.created_tasks || []).length} otomatik görev oluşturuldu).`;
     showToast(msg);
     openAnimalById(AppState.currentAnimal.id, false);
+    syncPastureHerd();
   } catch (err) {
     if (err.status === 409 && err.data?.requires_confirmation) {
       AppState.pendingInbreedingPayload = payload;
