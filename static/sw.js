@@ -1,24 +1,32 @@
-const CACHE_NAME = "suru-takip-pwa-v5";
+const CACHE_NAME = "suru-takip-pwa-v6";
 const APP_SHELL = [
   "/",
-  "/static/css/app.css",
-  "/static/js/demo_backend.js",
-  "/static/js/pasture_3d.js",
-  "/static/js/slingshot_audio.js",
-  "/static/js/slingshot_levels.js",
-  "/static/js/slingshot_game.js",
-  "/static/js/api.js",
-  "/static/js/image_utils.js",
-  "/static/js/qr_scanner.js",
-  "/static/js/charts.js",
-  "/static/js/app.js",
+  "/static/css/app.css?v=6",
+  "/static/js/demo_backend.js?v=6",
+  "/static/js/pasture_3d.js?v=6",
+  "/static/js/slingshot_audio.js?v=6",
+  "/static/js/slingshot_levels.js?v=6",
+  "/static/js/slingshot_game.js?v=6",
+  "/static/js/api.js?v=6",
+  "/static/js/image_utils.js?v=6",
+  "/static/js/qr_scanner.js?v=6",
+  "/static/js/charts.js?v=6",
+  "/static/js/app.js?v=6",
   "/static/manifest.json",
   "/static/icons/icon.svg"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        APP_SHELL.map((url) =>
+          fetch(url, { cache: "no-cache" })
+            .then((res) => (res.ok ? cache.put(url, res) : null))
+            .catch(() => null)
+        )
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -36,9 +44,12 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
 
-  // Ağ öncelikli (Network-First): güncel sürüm hemen yüklenir, çevrimdışıysa önbellekten döner
+  const url = new URL(request.url);
+  const fetchOpts = url.origin === self.location.origin ? { cache: "no-cache" } : {};
+
+  // Ağ öncelikli (Network-First): güncel sürüm HTTP önbelleğine takılmadan hemen yüklenir
   event.respondWith(
-    fetch(request)
+    fetch(request, fetchOpts)
       .then((res) => {
         if (res && res.status === 200) {
           const clone = res.clone();
