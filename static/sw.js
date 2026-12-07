@@ -1,4 +1,4 @@
-const CACHE_NAME = "suru-takip-pwa-v2";
+const CACHE_NAME = "suru-takip-pwa-v3";
 const APP_SHELL = [
   "/",
   "/static/css/app.css",

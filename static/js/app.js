@@ -1163,13 +1163,60 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Canlı 3D Sürü Çayırı başlatma & tam ekran kontrolleri
+  // Canlı 3D Sürü Çayırı başlatma & mini oyun + tam ekran kontrolleri
   if (typeof Pasture3D !== "undefined") {
+    const updateGameHud = (g) => {
+      const hudPill = document.getElementById("pastureGameHudPill");
+      const fullHud = document.getElementById("fullGameHudPill");
+      const msgPill = document.getElementById("pastureStatusMsgPill");
+      const btn1 = document.getElementById("stageGameToggleBtn");
+      const btn2 = document.getElementById("fullGameToggleBtn");
+
+      if (g.active) {
+        const text = `⏱ ${Math.ceil(g.timeLeft)}sn · ⭐ ${g.score} (x${g.combo})`;
+        if (hudPill) hudPill.textContent = text;
+        if (fullHud) fullHud.textContent = text;
+        if (btn1) {
+          btn1.textContent = "Oyunu Bitir";
+          btn1.classList.add("active");
+        }
+        if (btn2) {
+          btn2.textContent = "Oyunu Bitir";
+          btn2.classList.add("active");
+        }
+      } else {
+        if (hudPill) hudPill.textContent = `🏆 Rekor: ${g.highScore}`;
+        if (fullHud) fullHud.textContent = `Çayır Serbest Mod · 🏆 ${g.highScore}`;
+        if (btn1) {
+          btn1.textContent = "🎮 Mini Oyun";
+          btn1.classList.remove("active");
+        }
+        if (btn2) {
+          btn2.textContent = "🎮 Mini Oyun";
+          btn2.classList.remove("active");
+        }
+      }
+      if (g.eventMsg && msgPill) {
+        msgPill.textContent = g.eventMsg;
+      }
+    };
+
     Pasture3D.init(
       document.getElementById("pastureCanvasHost"),
       document.getElementById("pastureLabels"),
-      (animal) => showPastureAnimalInfo(animal)
+      (animal) => showPastureAnimalInfo(animal),
+      updateGameHud
     );
+
+    const toggleGame = () => {
+      if (Pasture3D.getGameState().active) {
+        Pasture3D.stopGame();
+      } else {
+        Pasture3D.startGame();
+      }
+    };
+    document.getElementById("stageGameToggleBtn")?.addEventListener("click", toggleGame);
+    document.getElementById("fullGameToggleBtn")?.addEventListener("click", toggleGame);
   }
   document.getElementById("togglePastureFullscreenBtn")?.addEventListener("click", () => togglePastureFullscreen());
   document.getElementById("stageFullscreenBtn")?.addEventListener("click", () => togglePastureFullscreen(true));

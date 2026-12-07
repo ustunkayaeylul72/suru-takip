@@ -21,6 +21,13 @@
     Panele Dön
   </button>
 
+  <div id="fullscreenPastureDock">
+    <span class="pasture-stage-pill" id="fullGameHudPill" style="background:rgba(255,255,255,0.14);">Çayır Serbest Mod</span>
+    <button type="button" class="pasture-action-btn pasture-btn-hay" onclick="Pasture3D.dropHay()">🌾 Yem At</button>
+    <button type="button" class="pasture-action-btn pasture-btn-water" onclick="Pasture3D.refillWater()">💧 Su Ver</button>
+    <button type="button" id="fullGameToggleBtn" class="pasture-action-btn pasture-btn-game">🎮 Mini Oyun</button>
+  </div>
+
   <header class="topbar">
     <div class="topbar-brand">
       <img src="/static/icons/icon.svg" alt="Sürü Takip" />
@@ -44,14 +51,26 @@
     <section id="view-dashboard" class="view-section active">
       <div class="pasture-stage-window" id="pastureStageWindow">
         <div class="pasture-stage-bar">
-          <span class="pasture-stage-pill" id="pastureHerdCountPill">Canlı 3D Sürü Çayırı yükleniyor...</span>
-          <button type="button" id="stageFullscreenBtn" class="btn btn-primary btn-sm" style="min-height:34px; padding:4px 12px; pointer-events:auto;">
-            Tam Ekran Çayır
-          </button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <span class="pasture-stage-pill" id="pastureHerdCountPill">Sürü çayırda...</span>
+            <span class="pasture-stage-pill" id="pastureGameHudPill" style="background:rgba(180,83,9,0.88);">🏆 Rekor: 0</span>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button type="button" id="stageGameToggleBtn" class="pasture-action-btn pasture-btn-game">
+              🎮 Mini Oyun
+            </button>
+            <button type="button" id="stageFullscreenBtn" class="pasture-action-btn pasture-btn-full">
+              Tam Ekran
+            </button>
+          </div>
         </div>
         <div class="pasture-stage-bar">
-          <span class="pasture-stage-pill" style="background:rgba(15,118,110,0.82);">
-            Hayvana dokunun: bilgileri görün · Yavrular anneleriyle gezer
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+            <button type="button" class="pasture-action-btn pasture-btn-hay" onclick="Pasture3D.dropHay()">🌾 Yem At</button>
+            <button type="button" class="pasture-action-btn pasture-btn-water" onclick="Pasture3D.refillWater()">💧 Su Ver</button>
+          </div>
+          <span class="pasture-stage-pill" id="pastureStatusMsgPill" style="background:rgba(15,118,110,0.86);">
+            Hayvana dokun: bilgi · Yavrular annesiyle
           </span>
         </div>
       </div>
