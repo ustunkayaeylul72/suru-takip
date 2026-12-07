@@ -108,6 +108,11 @@ body.pasture-fullscreen #pastureLabels {
   overflow: hidden;
 }
 
+@media (max-width: 520px) {
+  #pastureStatusMsgPill { display: none; }
+  .pasture-stage-window { height: 245px; padding: 8px; }
+}
+
 @media (min-width: 720px) {
   .pasture-stage-window { height: 300px; }
 }

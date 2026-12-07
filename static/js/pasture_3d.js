@@ -34,8 +34,8 @@ const Pasture3D = (() => {
   // Çayır içi interaktif objeler (Yemlik & Su Yalağı)
   let hayPileGroup = null;
   let waterSurfaceMesh = null;
-  let haySpot = { x: -4.2, z: 2.2 };
-  let waterSpot = { x: 4.4, z: 1.8 };
+  let haySpot = { x: -3.2, z: 3.0 };
+  let waterSpot = { x: 3.4, z: 2.8 };
   let hayAttractTimer = 0;
   let waterAttractTimer = 0;
 
@@ -476,7 +476,7 @@ const Pasture3D = (() => {
         camera.clearViewOffset();
       } else {
         // Sürüyü Ana Ekranın üstündeki çayır kutusunun tam ortasına hizala
-        camera.setViewOffset(w, h, 0, Math.round(h * 0.3), w, h);
+        camera.setViewOffset(w, h, 0, Math.round(h * 0.22), w, h);
       }
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -532,9 +532,9 @@ const Pasture3D = (() => {
 
       const h = hashStr(animal.ear_tag);
       const ang = ((idx + 1) * 1.95) % (Math.PI * 2);
-      const rad = 1.6 + ((h % 100) / 100) * 6.8;
+      const rad = 1.0 + ((h % 100) / 100) * 4.4;
       const x = Math.cos(ang) * rad;
-      const z = Math.sin(ang) * rad;
+      const z = 1.2 + Math.sin(ang) * rad * 0.78;
 
       const ag = {
         animal,
@@ -760,6 +760,8 @@ const Pasture3D = (() => {
       } else {
         emitGameUpdate("Saman balyası bırakıldı — inekler yemliğe geliyor.");
       }
+    } else {
+      emitGameUpdate("Saman balyası açıldı — sürü yemliğe yöneliyor.");
     }
   }
 
@@ -791,6 +793,8 @@ const Pasture3D = (() => {
       } else {
         emitGameUpdate("Su yalağı tazelendi — sürü suya yöneliyor.");
       }
+    } else {
+      emitGameUpdate("Su yalağı tazelendi — sürü suya yöneliyor.");
     }
   }
 
@@ -849,9 +853,9 @@ const Pasture3D = (() => {
         ag.grazeTimer = ag.isGrazing ? 2.4 + Math.random() * 3.0 : 3.2 + Math.random() * 4.5;
         if (!ag.isGrazing) {
           const ang = Math.random() * Math.PI * 2;
-          const rad = 1.0 + Math.random() * 7.8;
+          const rad = 0.8 + Math.random() * 5.2;
           ag.targetX = Math.cos(ang) * rad;
-          ag.targetZ = Math.sin(ang) * rad;
+          ag.targetZ = 1.0 + Math.sin(ang) * rad * 0.78;
         }
       }
 
@@ -960,6 +964,10 @@ const Pasture3D = (() => {
     const h = containerEl.clientHeight;
     const v = new window.THREE.Vector3();
 
+    const isFull = document.body.classList.contains("pasture-fullscreen");
+    const stageEl = !isFull ? document.getElementById("pastureStageWindow") : null;
+    const stageRect = stageEl ? stageEl.getBoundingClientRect() : null;
+
     agents.forEach((ag) => {
       if (!ag.labelEl) return;
       const yTop = ag.animal.status === "Buzağı" ? 1.45 : 2.15;
@@ -970,6 +978,11 @@ const Pasture3D = (() => {
       }
       const px = (v.x * 0.5 + 0.5) * w;
       const py = (-v.y * 0.5 + 0.5) * h;
+
+      if (stageRect && (py < stageRect.top + 48 || py > stageRect.bottom - 42 || px < stageRect.left + 20 || px > stageRect.right - 20)) {
+        ag.labelEl.style.display = "none";
+        return;
+      }
       ag.labelEl.style.display = "inline-flex";
       ag.labelEl.style.left = `${px}px`;
       ag.labelEl.style.top = `${py}px`;
