@@ -1163,61 +1163,21 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Canlı 3D Sürü Çayırı başlatma & mini oyun + tam ekran kontrolleri
+  // Canlı 3D Sürü Çayırı & Sapanlı Sürü 2D Oyunu başlatma
   if (typeof Pasture3D !== "undefined") {
-    const updateGameHud = (g) => {
-      const hudPill = document.getElementById("pastureGameHudPill");
-      const fullHud = document.getElementById("fullGameHudPill");
+    const updateStatusMsg = (msg) => {
       const msgPill = document.getElementById("pastureStatusMsgPill");
-      const btn1 = document.getElementById("stageGameToggleBtn");
-      const btn2 = document.getElementById("fullGameToggleBtn");
-
-      if (g.active) {
-        const text = `⏱ ${Math.ceil(g.timeLeft)}sn · ⭐ ${g.score} (x${g.combo})`;
-        if (hudPill) hudPill.textContent = text;
-        if (fullHud) fullHud.textContent = text;
-        if (btn1) {
-          btn1.textContent = "Oyunu Bitir";
-          btn1.classList.add("active");
-        }
-        if (btn2) {
-          btn2.textContent = "Oyunu Bitir";
-          btn2.classList.add("active");
-        }
-      } else {
-        if (hudPill) hudPill.textContent = `🏆 Rekor: ${g.highScore}`;
-        if (fullHud) fullHud.textContent = `Çayır Serbest Mod · 🏆 ${g.highScore}`;
-        if (btn1) {
-          btn1.textContent = "🎮 Mini Oyun";
-          btn1.classList.remove("active");
-        }
-        if (btn2) {
-          btn2.textContent = "🎮 Mini Oyun";
-          btn2.classList.remove("active");
-        }
-      }
-      if (g.eventMsg && msgPill) {
-        msgPill.textContent = g.eventMsg;
-      }
+      if (msg && msgPill) msgPill.textContent = msg;
     };
-
     Pasture3D.init(
       document.getElementById("pastureCanvasHost"),
       document.getElementById("pastureLabels"),
       (animal) => showPastureAnimalInfo(animal),
-      updateGameHud
+      updateStatusMsg
     );
-
-    const toggleGame = () => {
-      if (Pasture3D.getGameState().active) {
-        Pasture3D.stopGame();
-      } else {
-        Pasture3D.startGame();
-      }
-    };
-    document.getElementById("stageGameToggleBtn")?.addEventListener("click", toggleGame);
-    document.getElementById("fullGameToggleBtn")?.addEventListener("click", toggleGame);
   }
+  initSlingshotGameUI();
+
   document.getElementById("togglePastureFullscreenBtn")?.addEventListener("click", () => togglePastureFullscreen());
   document.getElementById("stageFullscreenBtn")?.addEventListener("click", () => togglePastureFullscreen(true));
   document.getElementById("exitPastureFullscreenBtn")?.addEventListener("click", () => togglePastureFullscreen(false));
@@ -1267,4 +1227,148 @@ async function resolveQrAndOpen(rawCode) {
   } catch (err) {
     showToast(err.message || "QR/Küpe bulunamadı.", true);
   }
+}
+
+// =========================================================================
+// SAPANLI SÜRÜ (ANGRY BIRDS TARZI 2D FİZİK OYUNU) ARAYÜZ BAĞLANTISI
+// =========================================================================
+function initSlingshotGameUI() {
+  if (typeof SlingshotGame === "undefined" || typeof Matter === "undefined") return;
+
+  const overlay = document.getElementById("slingshotOverlay");
+  const canvasEl = document.getElementById("slingshotCanvas");
+  const muteBtn = document.getElementById("slingMuteBtn");
+  const COW_ICONS = {
+    holstein: "🐄",
+    fast_calf: "⚡",
+    heavy_simental: "🪨",
+    triple_calves: "🐣",
+  };
+
+  const syncMuteIcon = () => {
+    if (muteBtn) muteBtn.textContent = SlingshotAudio.isMuted() ? "🔇" : "🔊";
+  };
+  syncMuteIcon();
+
+  const renderLevelSelect = () => {
+    const prog = SlingshotGame.getProgress();
+    const levels = SlingshotGame.getLevels();
+    const unlocked = prog.unlockedLevel || 1;
+    document.getElementById("slingTotalHighScore").textContent =
+      `Toplam Rekor Puan: ${(prog.totalHighScore || 0).toLocaleString("tr-TR")}`;
+
+    const grid = document.getElementById("slingLevelGrid");
+    grid.innerHTML = levels
+      .map((lvl) => {
+        const isLocked = lvl.id > unlocked;
+        const rec = prog.levels[lvl.id] || { stars: 0, highScore: 0 };
+        const starsHtml = [1, 2, 3]
+          .map((s) => `<span style="color:${s <= rec.stars ? "#facc15" : "#d1d5db"};">&#9733;</span>`)
+          .join("");
+        return `
+          <button type="button" class="sling-level-card ${isLocked ? "locked" : ""}" data-lvl="${lvl.id}" ${isLocked ? "disabled" : ""}>
+            <div style="font-weight:800; font-size:0.92rem;">${isLocked ? "🔒 " : ""}Seviye ${lvl.id}</div>
+            <div style="font-size:0.75rem; color:var(--muted); margin:2px 0;">${escapeHtml(lvl.title)}</div>
+            <div style="font-size:1.1rem;">${starsHtml}</div>
+            <div style="font-size:0.72rem; color:var(--primary-dark); font-weight:700;">Rekor: ${rec.highScore || 0}</div>
+          </button>
+        `;
+      })
+      .join("");
+
+    grid.querySelectorAll(".sling-level-card:not(.locked)").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const lvlNum = parseInt(btn.dataset.lvl, 10);
+        closeModal("slingshotLevelModal");
+        closeModal("slingshotEndModal");
+        SlingshotGame.loadLevel(lvlNum - 1);
+      });
+    });
+    openModal("slingshotLevelModal");
+  };
+
+  SlingshotGame.init(canvasEl, {
+    onHudUpdate: (hud) => {
+      document.getElementById("slingLevelLabel").textContent = `Seviye ${hud.level.id}: ${hud.level.title}`;
+      document.getElementById("slingScoreLabel").textContent = `Puan: ${hud.score}`;
+      document.getElementById("slingRecordLabel").textContent = `Rekor: ${hud.levelHighScore}`;
+      const icons = hud.remainingCows.map((c) => COW_ICONS[c] || "🐄").join(" ");
+      document.getElementById("slingShotsLabel").textContent = `Atış (${hud.remainingCows.length}): ${icons || "-"}`;
+
+      const hintBar = document.getElementById("slingHintBar");
+      const meta = SlingshotGame.getCowMeta();
+      if (hud.canUseAbility && hud.activeCowType && meta[hud.activeCowType]) {
+        hintBar.textContent = `Havada Ekrana Dokun: ${meta[hud.activeCowType].name} — ${meta[hud.activeCowType].desc}`;
+      } else {
+        hintBar.textContent = hud.level.hint;
+      }
+    },
+    onLevelEnd: (res) => {
+      const titleEl = document.getElementById("slingEndTitle");
+      const starsEl = document.getElementById("slingEndStars");
+      const detailsEl = document.getElementById("slingEndDetails");
+      const nextBtn = document.getElementById("slingEndNextBtn");
+      const retryBtn = document.getElementById("slingEndRetryBtn");
+
+      if (res.won) {
+        titleEl.textContent = `Seviye ${res.level.id} Tamamlandı!`;
+        starsEl.innerHTML = [1, 2, 3]
+          .map(
+            (s, i) =>
+              `<span class="${s <= res.stars ? "star-lit" : "star-dim"}" style="animation-delay:${i * 0.16}s;">&#9733;</span>`
+          )
+          .join("");
+        detailsEl.innerHTML = `
+          <div>Toplam Puan: <strong>${res.score}</strong></div>
+          ${res.unusedBonus > 0 ? `<div style="color:#15803d;">Kullanılmayan ${res.unusedCount} atış bonusu: +${res.unusedBonus}</div>` : ""}
+        `;
+        nextBtn.style.display = res.hasNext ? "inline-flex" : "none";
+        retryBtn.textContent = "Tekrar Oyna";
+      } else {
+        titleEl.textContent = "Veterinerler Kaçtı!";
+        starsEl.innerHTML = `<span class="star-dim">&#9733;&#9733;&#9733;</span>`;
+        detailsEl.textContent = `Atış hakkınız bitti (Puan: ${res.score}). Tekrar deneyin!`;
+        nextBtn.style.display = "none";
+        retryBtn.textContent = "Tekrar Dene";
+      }
+      openModal("slingshotEndModal");
+    },
+  });
+
+  const openGame = () => {
+    document.body.classList.remove("pasture-fullscreen");
+    overlay.classList.add("open");
+    SlingshotGame.open();
+  };
+
+  document.getElementById("openSlingshotBtn")?.addEventListener("click", openGame);
+  document.getElementById("fullSlingshotBtn")?.addEventListener("click", openGame);
+  document.getElementById("slingExitBtn")?.addEventListener("click", () => {
+    closeModal("slingshotLevelModal");
+    closeModal("slingshotEndModal");
+    SlingshotGame.close();
+    overlay.classList.remove("open");
+  });
+  document.getElementById("slingRestartBtn")?.addEventListener("click", () => {
+    closeModal("slingshotEndModal");
+    SlingshotGame.restartLevel();
+  });
+  document.getElementById("slingLevelsBtn")?.addEventListener("click", renderLevelSelect);
+  muteBtn?.addEventListener("click", () => {
+    SlingshotAudio.toggleMute();
+    syncMuteIcon();
+  });
+
+  document.getElementById("slingEndLevelsBtn")?.addEventListener("click", () => {
+    closeModal("slingshotEndModal");
+    renderLevelSelect();
+  });
+  document.getElementById("slingEndRetryBtn")?.addEventListener("click", () => {
+    closeModal("slingshotEndModal");
+    SlingshotGame.restartLevel();
+  });
+  document.getElementById("slingEndNextBtn")?.addEventListener("click", () => {
+    closeModal("slingshotEndModal");
+    SlingshotGame.nextLevel();
+  });
 }

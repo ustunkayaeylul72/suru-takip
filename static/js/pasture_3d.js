@@ -1,19 +1,14 @@
 /**
- * Canlı 3D Sürü Çayırı & Sürü Bakım Mini Oyunu
- * (Three.js 3D + Çevrimdışı 2.5D Canvas Yedek Motoru)
+ * Canlı 3D Sürü Çayırı (Three.js 3D + Çevrimdışı 2.5D Canvas Yedek Motoru)
  * - Kayıtlı hayvanları ırk, cinsiyet, yaş ve küpe numarasına göre 3D modellerle
  *   çimenlik bir çayırda gezdirir; buzağılar annelerinin yanında yürür.
- * - Normal modda hayvanlara tıklayınca bilgi kartı açılır.
- * - "Mini Oyun" modunda 60 saniyelik sürü bakım turu başlar: yem/su verme,
- *   sağmal inek sağma, arınma kilidindeki ineği tanka karıştırmama ve buzağı bakımı.
+ * - Hayvanlara veya etiketlerine tıklandığında kimlik/sağlık bilgileri açılır.
  */
 const Pasture3D = (() => {
-  const HIGH_SCORE_KEY = "suru_pasture_game_highscore_v1";
-
   let containerEl = null;
   let labelsEl = null;
   let onSelectCb = null;
-  let onGameUpdateCb = null;
+  let onStatusMsgCb = null;
   let animalsData = [];
   let agents = [];
   let animId = null;
@@ -38,18 +33,6 @@ const Pasture3D = (() => {
   let waterSpot = { x: 3.4, z: 2.8 };
   let hayAttractTimer = 0;
   let waterAttractTimer = 0;
-
-  // Mini Oyun Durumu
-  const game = {
-    active: false,
-    score: 0,
-    highScore: parseInt(localStorage.getItem(HIGH_SCORE_KEY) || "0", 10) || 0,
-    combo: 1,
-    timeLeft: 60,
-    spawnTimer: 0,
-    handledCount: 0,
-    mistakes: 0,
-  };
 
   // 2.5D Canvas yedek nesneleri
   let canvas2d = null;
@@ -81,11 +64,11 @@ const Pasture3D = (() => {
     return 0x22c55e;
   }
 
-  function init(container, labelsContainer, onSelectAnimal, onGameUpdate) {
+  function init(container, labelsContainer, onSelectAnimal, onStatusMsg) {
     containerEl = container;
     labelsEl = labelsContainer;
     onSelectCb = onSelectAnimal;
-    onGameUpdateCb = onGameUpdate;
+    onStatusMsgCb = onStatusMsg;
 
     if (typeof window.THREE !== "undefined") {
       try {
@@ -103,7 +86,6 @@ const Pasture3D = (() => {
 
     bindInteractions();
     if (animalsData.length) syncAgents();
-    emitGameUpdate();
     startLoop();
   }
 
@@ -550,7 +532,6 @@ const Pasture3D = (() => {
         isGrazing: false,
         walkPhase: Math.random() * Math.PI * 2,
         calfOffsetAngle: (idx % 2 === 0 ? 1 : -1) * 1.15,
-        taskBubble: null, // Oyun modu görevi: { type, icon, label, ttl }
         mesh: mode === "three" ? create3DCowMesh(animal) : null,
       };
 
@@ -569,12 +550,11 @@ const Pasture3D = (() => {
     if (!labelsEl) return;
     labelsEl.innerHTML = "";
     agents.forEach((ag) => {
-      const a = ag.animal;
       const btn = document.createElement("button");
       btn.type = "button";
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        handleAgentClick(ag, e.clientX, e.clientY);
+        if (onSelectCb) onSelectCb(ag.animal);
       });
       labelsEl.appendChild(btn);
       ag.labelEl = btn;
@@ -586,14 +566,6 @@ const Pasture3D = (() => {
     if (!ag.labelEl) return;
     const a = ag.animal;
     const last4 = (a.ear_tag || "").slice(-4);
-    const tb = game.active ? ag.taskBubble : null;
-
-    if (tb) {
-      ag.labelEl.className = "pasture-label game-bubble" + (tb.type === "withdrawal" ? " is-locked" : "");
-      ag.labelEl.innerHTML = `<span class="bubble-icon">${tb.icon}</span> <strong>${escapeLbl(last4)}</strong> ${escapeLbl(tb.label)}`;
-      return;
-    }
-
     ag.labelEl.className = "pasture-label" + (a.active_withdrawal ? " is-locked" : "");
     const icon = ag.motherId || a.status === "Buzağı" ? "&#128046;" : "";
     ag.labelEl.innerHTML = `${icon ? icon + " " : ""}<strong>${escapeLbl(last4)}</strong>${a.name ? " " + escapeLbl(a.name) : ""}`;
@@ -606,196 +578,32 @@ const Pasture3D = (() => {
       .replaceAll(">", "&gt;");
   }
 
-  // =========================================================================
-  // MİNİ OYUN MOTORU ("ÇAYIR KAHRAMANI")
-  // =========================================================================
-  function emitGameUpdate(eventMsg = "") {
-    if (onGameUpdateCb) {
-      onGameUpdateCb({ ...game, eventMsg });
-    }
-  }
-
-  function startGame() {
-    game.active = true;
-    game.score = 0;
-    game.combo = 1;
-    game.timeLeft = 60;
-    game.spawnTimer = 0.5;
-    game.handledCount = 0;
-    game.mistakes = 0;
-    agents.forEach((ag) => {
-      ag.taskBubble = null;
-      updateSingleLabelVisual(ag);
-    });
-    spawnGameTask();
-    spawnGameTask();
-    emitGameUpdate("Oyun başladı! İhtiyaç balonlarına veya Yem/Su butonlarına dokunun.");
-  }
-
-  function stopGame(reason = "") {
-    const wasActive = game.active;
-    game.active = false;
-    agents.forEach((ag) => {
-      ag.taskBubble = null;
-      updateSingleLabelVisual(ag);
-    });
-    if (wasActive && game.score > game.highScore) {
-      game.highScore = game.score;
-      localStorage.setItem(HIGH_SCORE_KEY, String(game.highScore));
-    }
-    emitGameUpdate(reason || (wasActive ? `Tur bitti! Skorunuz: ${game.score}` : ""));
-  }
-
-  function spawnGameTask() {
-    if (!game.active || !agents.length) return;
-    const idle = agents.filter((ag) => !ag.taskBubble);
-    if (!idle.length) return;
-    const ag = idle[Math.floor(Math.random() * idle.length)];
-    const a = ag.animal;
-
-    let task;
-    if (a.active_withdrawal) {
-      task = { type: "withdrawal", icon: "🚫", label: "Arınma Ayır!", ttl: 9.0 };
-    } else if (a.status === "Buzağı") {
-      task = { type: "calf", icon: "🍼", label: "Buzağı Bakımı", ttl: 10.0 };
-    } else if (a.status === "Sağmal" && Math.random() < 0.45) {
-      task = { type: "milk", icon: "🥛", label: "Sağım", ttl: 9.0 };
-    } else if (Math.random() < 0.5) {
-      task = { type: "hay", icon: "🌾", label: "Acıktı", ttl: 11.0 };
-    } else {
-      task = { type: "water", icon: "💧", label: "Susadı", ttl: 11.0 };
-    }
-
-    ag.taskBubble = task;
-    updateSingleLabelVisual(ag);
-  }
-
-  function spawnFloatText(text, x, y, isGood = true) {
-    const el = document.createElement("div");
-    el.className = "game-float-score" + (isGood ? "" : " bad");
-    el.textContent = text;
-    el.style.left = `${x || window.innerWidth / 2}px`;
-    el.style.top = `${y || 180}px`;
-    document.body.appendChild(el);
-    setTimeout(() => el.remove(), 950);
-  }
-
-  function handleAgentClick(ag, clientX, clientY) {
-    if (!game.active) {
-      if (onSelectCb) onSelectCb(ag.animal);
-      return;
-    }
-
-    const tb = ag.taskBubble;
-    if (!tb) {
-      // Arınma kilidinde olmayan hayvana boş dokununca bilgi yerine kısa ipucu
-      spawnFloatText("Görev yok", clientX, clientY, true);
-      return;
-    }
-
-    let pts = 0;
-    let msg = "";
-    if (tb.type === "withdrawal") {
-      pts = 30 * game.combo;
-      msg = `${ag.animal.ear_tag} tanktan ayrıldı! (+${pts})`;
-    } else if (tb.type === "milk") {
-      pts = 20 * game.combo;
-      msg = `${ag.animal.name || ag.animal.ear_tag} sağıldı! (+${pts})`;
-    } else if (tb.type === "calf") {
-      pts = 25 * game.combo;
-      msg = `${ag.animal.name || ag.animal.ear_tag} beslendi! (+${pts})`;
-    } else if (tb.type === "hay") {
-      pts = 15 * game.combo;
-      ag.targetX = haySpot.x + (Math.random() - 0.5) * 2;
-      ag.targetZ = haySpot.z + (Math.random() - 0.5) * 2;
-      ag.isGrazing = false;
-      msg = `Yonca verildi! (+${pts})`;
-    } else if (tb.type === "water") {
-      pts = 15 * game.combo;
-      ag.targetX = waterSpot.x + (Math.random() - 0.5) * 2;
-      ag.targetZ = waterSpot.z + (Math.random() - 0.5) * 2;
-      ag.isGrazing = false;
-      msg = `Su içirildi! (+${pts})`;
-    }
-
-    game.score += pts;
-    game.handledCount += 1;
-    game.combo = Math.min(4, game.combo + 1);
-    if (game.score > game.highScore) {
-      game.highScore = game.score;
-      localStorage.setItem(HIGH_SCORE_KEY, String(game.highScore));
-    }
-
-    ag.taskBubble = null;
-    updateSingleLabelVisual(ag);
-    spawnFloatText(`+${pts}`, clientX, clientY, true);
-    emitGameUpdate(msg);
-  }
-
   function dropHay() {
     hayAttractTimer = 4.0;
-    let helped = 0;
     agents.forEach((ag, idx) => {
       if (ag.motherId) return;
-      const shouldEat = (game.active && ag.taskBubble?.type === "hay") || idx % 2 === 0;
-      if (shouldEat) {
+      if (idx % 2 === 0) {
         ag.isGrazing = false;
         ag.grazeTimer = 4.5;
         ag.targetX = haySpot.x + (Math.random() - 0.5) * 2.6;
         ag.targetZ = haySpot.z + (Math.random() - 0.5) * 2.6;
       }
-      if (game.active && ag.taskBubble?.type === "hay") {
-        const pts = 20 * game.combo;
-        game.score += pts;
-        game.handledCount += 1;
-        ag.taskBubble = null;
-        updateSingleLabelVisual(ag);
-        helped += 1;
-      }
     });
-    if (game.active) {
-      if (helped > 0) {
-        game.combo = Math.min(4, game.combo + 1);
-        emitGameUpdate(`Saman balyası açıldı! ${helped} aç inek doyuruldu.`);
-      } else {
-        emitGameUpdate("Saman balyası bırakıldı — inekler yemliğe geliyor.");
-      }
-    } else {
-      emitGameUpdate("Saman balyası açıldı — sürü yemliğe yöneliyor.");
-    }
+    if (onStatusMsgCb) onStatusMsgCb("Saman balyası açıldı — sürü yemliğe yöneliyor.");
   }
 
   function refillWater() {
     waterAttractTimer = 4.0;
-    let helped = 0;
     agents.forEach((ag, idx) => {
       if (ag.motherId) return;
-      const shouldDrink = (game.active && ag.taskBubble?.type === "water") || idx % 2 === 1;
-      if (shouldDrink) {
+      if (idx % 2 === 1) {
         ag.isGrazing = false;
         ag.grazeTimer = 4.5;
         ag.targetX = waterSpot.x + (Math.random() - 0.5) * 2.4;
         ag.targetZ = waterSpot.z + (Math.random() - 0.5) * 2.4;
       }
-      if (game.active && ag.taskBubble?.type === "water") {
-        const pts = 20 * game.combo;
-        game.score += pts;
-        game.handledCount += 1;
-        ag.taskBubble = null;
-        updateSingleLabelVisual(ag);
-        helped += 1;
-      }
     });
-    if (game.active) {
-      if (helped > 0) {
-        game.combo = Math.min(4, game.combo + 1);
-        emitGameUpdate(`Su yalağı doldu! ${helped} hayvan su içti.`);
-      } else {
-        emitGameUpdate("Su yalağı tazelendi — sürü suya yöneliyor.");
-      }
-    } else {
-      emitGameUpdate("Su yalağı tazelendi — sürü suya yöneliyor.");
-    }
+    if (onStatusMsgCb) onStatusMsgCb("Su yalağı tazelendi — sürü suya yöneliyor.");
   }
 
   // =========================================================================
@@ -807,41 +615,6 @@ const Pasture3D = (() => {
 
     if (hayAttractTimer > 0) hayAttractTimer = Math.max(0, hayAttractTimer - dt);
     if (waterAttractTimer > 0) waterAttractTimer = Math.max(0, waterAttractTimer - dt);
-
-    // Oyun zamanlayıcısı ve görev üretimi
-    if (game.active) {
-      const prevSec = Math.ceil(game.timeLeft);
-      game.timeLeft = Math.max(0, game.timeLeft - dt);
-      const nextSec = Math.ceil(game.timeLeft);
-      game.spawnTimer -= dt;
-
-      if (game.spawnTimer <= 0) {
-        spawnGameTask();
-        game.spawnTimer = 2.6;
-      }
-
-      let changed = prevSec !== nextSec;
-      agents.forEach((ag) => {
-        if (!ag.taskBubble) return;
-        ag.taskBubble.ttl -= dt;
-        if (ag.taskBubble.ttl <= 0) {
-          if (ag.taskBubble.type === "withdrawal") {
-            game.score = Math.max(0, game.score - 15);
-            game.mistakes += 1;
-          }
-          game.combo = 1;
-          ag.taskBubble = null;
-          updateSingleLabelVisual(ag);
-          changed = true;
-        }
-      });
-
-      if (game.timeLeft <= 0) {
-        stopGame(`Süre doldu! Skorunuz: ${game.score} (Rekor: ${Math.max(game.score, game.highScore)})`);
-      } else if (changed) {
-        emitGameUpdate();
-      }
-    }
 
     // 1. Yetişkin hayvanlar
     agents.forEach((ag) => {
@@ -930,7 +703,7 @@ const Pasture3D = (() => {
         headGroup.rotation.x += (targetPitch - headGroup.rotation.x) * Math.min(1, dt * 6);
         tailPivot.rotation.z = Math.sin(nowSec * 3.2 + ag.animal.id) * 0.25;
 
-        if (ag.animal.active_withdrawal || ag.taskBubble) {
+        if (ag.animal.active_withdrawal) {
           ring.material.opacity = 0.55 + Math.abs(Math.sin(nowSec * 4.5)) * 0.45;
         }
       });
@@ -1107,7 +880,7 @@ const Pasture3D = (() => {
       if (hits.length > 0) {
         const id = hits[0].object.userData.animalId;
         const found = agents.find((ag) => ag.animal.id === id);
-        if (found) handleAgentClick(found, clientX, clientY);
+        if (found && onSelectCb) onSelectCb(found.animal);
       }
     } else if (mode === "canvas2d") {
       const x = clientX - rect.left;
@@ -1115,7 +888,7 @@ const Pasture3D = (() => {
       for (let i = agents.length - 1; i >= 0; i--) {
         const sp = agents[i]._screenPos;
         if (sp && Math.hypot(x - sp.x, y - sp.y) <= sp.r) {
-          handleAgentClick(agents[i], clientX, clientY);
+          if (onSelectCb) onSelectCb(agents[i].animal);
           return;
         }
       }
@@ -1126,10 +899,7 @@ const Pasture3D = (() => {
     init,
     setAnimals,
     pickAnimalAt,
-    startGame,
-    stopGame,
     dropHay,
     refillWater,
-    getGameState: () => ({ ...game }),
   };
 })();

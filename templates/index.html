@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/static/css/app.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/matter-js@0.19.0/build/matter.min.js" defer></script>
 </head>
 <body class="pasture-labels-visible">
   <div id="pastureBgLayer" aria-label="Canlı 3D Sürü Çayırı">
@@ -22,10 +23,10 @@
   </button>
 
   <div id="fullscreenPastureDock">
-    <span class="pasture-stage-pill" id="fullGameHudPill" style="background:rgba(255,255,255,0.14);">Çayır Serbest Mod</span>
+    <span class="pasture-stage-pill" style="background:rgba(255,255,255,0.14);">Canlı Sürü Çayırı</span>
     <button type="button" class="pasture-action-btn pasture-btn-hay" onclick="Pasture3D.dropHay()">🌾 Yem At</button>
     <button type="button" class="pasture-action-btn pasture-btn-water" onclick="Pasture3D.refillWater()">💧 Su Ver</button>
-    <button type="button" id="fullGameToggleBtn" class="pasture-action-btn pasture-btn-game">🎮 Mini Oyun</button>
+    <button type="button" id="fullSlingshotBtn" class="pasture-action-btn pasture-btn-game">🎯 Sapanlı Sürü</button>
   </div>
 
   <header class="topbar">
@@ -53,11 +54,10 @@
         <div class="pasture-stage-bar">
           <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
             <span class="pasture-stage-pill" id="pastureHerdCountPill">Sürü çayırda...</span>
-            <span class="pasture-stage-pill" id="pastureGameHudPill" style="background:rgba(180,83,9,0.88);">🏆 Rekor: 0</span>
           </div>
           <div style="display:flex; gap:6px; align-items:center;">
-            <button type="button" id="stageGameToggleBtn" class="pasture-action-btn pasture-btn-game">
-              🎮 Mini Oyun
+            <button type="button" id="openSlingshotBtn" class="pasture-action-btn pasture-btn-game">
+              🎯 Sapanlı Sürü
             </button>
             <button type="button" id="stageFullscreenBtn" class="pasture-action-btn pasture-btn-full">
               Tam Ekran
@@ -741,8 +741,59 @@
     </div>
   </div>
 
+  <!-- ==================== SAPANLI SÜRÜ (ANGRY BIRDS TARZI 2D OYUN) ==================== -->
+  <div id="slingshotOverlay" aria-label="Sapanlı Sürü 2D Fizik Oyunu">
+    <div class="sling-hud">
+      <div class="sling-hud-group">
+        <span class="sling-stat" id="slingLevelLabel">Seviye 1</span>
+        <span class="sling-stat" id="slingScoreLabel">Puan: 0</span>
+        <span class="sling-stat" id="slingRecordLabel">Rekor: 0</span>
+        <span class="sling-stat" id="slingShotsLabel">Atış: 3</span>
+      </div>
+      <div class="sling-hud-group">
+        <button type="button" class="sling-btn" id="slingMuteBtn" title="Sesi Aç / Kapa">🔊</button>
+        <button type="button" class="sling-btn" id="slingLevelsBtn">📋 Bölümler</button>
+        <button type="button" class="sling-btn" id="slingRestartBtn">🔄 Yeniden</button>
+        <button type="button" class="sling-btn sling-btn-accent" id="slingExitBtn">← Panele Dön</button>
+      </div>
+    </div>
+    <div class="sling-canvas-wrap">
+      <canvas id="slingshotCanvas"></canvas>
+      <div class="sling-hint-bar" id="slingHintBar">Sapanı geriye çekip bırakın!</div>
+    </div>
+  </div>
+
+  <!-- Sapanlı Sürü: Bölüm Seçim Modalı -->
+  <div id="slingshotLevelModal" class="modal-backdrop" style="z-index:100;" onclick="closeModal('slingshotLevelModal')">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="card-title">
+        <span>Sapanlı Sürü — Bölüm Seç</span>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('slingshotLevelModal')" type="button">Kapat</button>
+      </div>
+      <div id="slingTotalHighScore" style="margin-bottom:10px; font-weight:700; color:var(--primary-dark);"></div>
+      <div id="slingLevelGrid" class="sling-level-grid"></div>
+    </div>
+  </div>
+
+  <!-- Sapanlı Sürü: Bölüm Sonu Modalı -->
+  <div id="slingshotEndModal" class="modal-backdrop" style="z-index:100;">
+    <div class="modal-box" style="text-align:center;">
+      <h2 id="slingEndTitle" style="margin:0 0 6px;">Bölüm Tamamlandı!</h2>
+      <div id="slingEndStars" class="star-row"></div>
+      <div id="slingEndDetails" style="margin-bottom:16px; color:var(--muted); font-weight:600;"></div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+        <button id="slingEndLevelsBtn" class="btn btn-secondary" type="button">Bölümler</button>
+        <button id="slingEndRetryBtn" class="btn btn-outline" type="button">Tekrar Oyna</button>
+        <button id="slingEndNextBtn" class="btn btn-primary" type="button">Sonraki Seviye &rarr;</button>
+      </div>
+    </div>
+  </div>
+
   <script src="/static/js/demo_backend.js"></script>
   <script src="/static/js/pasture_3d.js"></script>
+  <script src="/static/js/slingshot_audio.js"></script>
+  <script src="/static/js/slingshot_levels.js"></script>
+  <script src="/static/js/slingshot_game.js"></script>
   <script src="/static/js/api.js"></script>
   <script src="/static/js/image_utils.js"></script>
   <script src="/static/js/qr_scanner.js"></script>

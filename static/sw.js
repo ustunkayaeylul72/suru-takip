@@ -1,9 +1,12 @@
-const CACHE_NAME = "suru-takip-pwa-v4";
+const CACHE_NAME = "suru-takip-pwa-v5";
 const APP_SHELL = [
   "/",
   "/static/css/app.css",
   "/static/js/demo_backend.js",
   "/static/js/pasture_3d.js",
+  "/static/js/slingshot_audio.js",
+  "/static/js/slingshot_levels.js",
+  "/static/js/slingshot_game.js",
   "/static/js/api.js",
   "/static/js/image_utils.js",
   "/static/js/qr_scanner.js",
