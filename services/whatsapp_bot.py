@@ -116,24 +116,36 @@ def _generate_temp_calf_tag(mother: Animal, calf_name: str = "") -> str:
         idx += 1
 
 
+_CALF_NAME_STOPWORDS = {
+    "disi", "erkek", "buzagi", "yavru", "adi", "isim", "ismi", "olsun",
+    "koy", "koyalim", "kupe", "yok", "henuz", "anne", "annesi", "dogum",
+    "dogurdu", "yapti", "oldu", "geldi", "dun", "bugun", "yeni", "dogan",
+    "icin", "ile", "ve", "bir", "tane", "duve", "tosun", "var", "ama",
+    "takilmadi", "takilmali", "gecici", "verildi",
+}
+
+
 def _extract_calf_name_from_reply(text: str, mother: Animal) -> str:
-    """Kullanıcının 'Dişi, Pamuk' gibi cevabından isim çıkarır."""
-    cleaned = text or ""
-    # Bilinen anahtar kelimeleri temizle
-    cleaned = re.sub(
-        r"\b(disi|dişi|erkek|buzagi|buzağı|yavru|adi|adı|isim|ismi|olsun|koy|koyalim|koyalım|kupe|küpe|yok|henuz|henüz|anne|annesi|dogum|doğum|dogurdu|doğurdu|yapti|yaptı|oldu|geldi|dun|dün|bugun|bugün|yeni|dogan|doğan|icin|için|ile|ve)\b",
-        " ",
-        cleaned,
-        flags=re.I,
-    )
-    cleaned = re.sub(r"\bTR[- ]?\d{2}[- ]?\d{4,8}\b", " ", cleaned, flags=re.I)
-    cleaned = re.sub(re.escape(mother.ear_tag), " ", cleaned, flags=re.I)
-    if mother.name:
-        cleaned = re.sub(re.escape(mother.name), " ", cleaned, flags=re.I)
-    cleaned = re.sub(r"[,.;:!?\-/]+", " ", cleaned).strip()
-    tokens = [t for t in cleaned.split() if len(t) >= 2 and not t.isdigit()]
-    if tokens:
-        return " ".join(tokens[:2]).title()
+    """Kullanıcının 'Dişi, Pamuk' gibi cevabından Türkçe ek/kelime hatası olmadan isim çıkarır."""
+    cleaned = re.sub(r"\bTR[- ]?\d{2}[- ]?\d{4,8}\b", " ", text or "", flags=re.I)
+    cleaned = re.sub(r"[,.;:!?\-/()]+", " ", cleaned)
+    mother_name_norm = _norm(mother.name or "")
+    mother_tag_norm = _norm(mother.ear_tag)
+
+    kept: list[str] = []
+    for tok in cleaned.split():
+        n_tok = _norm(tok)
+        if len(n_tok) < 2 or n_tok.isdigit():
+            continue
+        if n_tok in _CALF_NAME_STOPWORDS:
+            continue
+        if mother_name_norm and n_tok == mother_name_norm:
+            continue
+        if mother_tag_norm and n_tok in mother_tag_norm:
+            continue
+        kept.append(tok.strip())
+    if kept:
+        return " ".join(kept[:2]).title()
     return ""
 
 

@@ -91,16 +91,34 @@ const StaticWhatsAppBot = (() => {
     return m2 ? m2[1].trim().toUpperCase() : null;
   }
 
+  const CALF_STOPWORDS = new Set([
+    "disi", "erkek", "buzagi", "yavru", "adi", "isim", "ismi", "olsun",
+    "koy", "koyalim", "kupe", "yok", "henuz", "anne", "annesi", "dogum",
+    "dogurdu", "yapti", "oldu", "geldi", "dun", "bugun", "yeni", "dogan",
+    "icin", "ile", "ve", "bir", "tane", "duve", "tosun", "var", "ama",
+    "takilmadi", "takilmali", "gecici", "verildi",
+  ]);
+
   function extractCalfName(text, mother) {
-    let cleaned = String(text || "");
-    cleaned = cleaned.replace(/\b(disi|dişi|erkek|buzagi|buzağı|yavru|adi|adı|isim|ismi|olsun|koy|koyalim|koyalım|kupe|küpe|yok|henuz|henüz|anne|annesi|dogum|doğum|dogurdu|doğurdu|yapti|yaptı|oldu|geldi|dun|dün|bugun|bugün|yeni|dogan|doğan|icin|için|ile|ve)\b/gi, " ");
-    cleaned = cleaned.replace(/\bTR[- ]?\d{2}[- ]?\d{4,8}\b/gi, " ");
-    if (mother.ear_tag) cleaned = cleaned.replace(new RegExp(mother.ear_tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), " ");
-    if (mother.name) cleaned = cleaned.replace(new RegExp(mother.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), " ");
-    cleaned = cleaned.replace(/[,.;:!?\-/]+/g, " ").trim();
-    const tokens = cleaned.split(/\s+/).filter((t) => t.length >= 2 && !/^\d+$/.test(t));
-    if (!tokens.length) return "";
-    return tokens.slice(0, 2).map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ");
+    let cleaned = String(text || "").replace(/\bTR[- ]?\d{2}[- ]?\d{4,8}\b/gi, " ");
+    cleaned = cleaned.replace(/[,.;:!?\-/()]+/g, " ").trim();
+    const mName = norm(mother.name || "");
+    const mTag = norm(mother.ear_tag || "");
+
+    const kept = [];
+    for (const tok of cleaned.split(/\s+/)) {
+      const nt = norm(tok);
+      if (nt.length < 2 || /^\d+$/.test(nt)) continue;
+      if (CALF_STOPWORDS.has(nt)) continue;
+      if (mName && nt === mName) continue;
+      if (mTag && mTag.includes(nt)) continue;
+      kept.push(tok);
+    }
+    if (!kept.length) return "";
+    return kept
+      .slice(0, 2)
+      .map((w) => w.charAt(0).toLocaleUpperCase("tr-TR") + w.slice(1).toLocaleLowerCase("tr-TR"))
+      .join(" ");
   }
 
   function generateTempTag(db, mother, calfName) {
