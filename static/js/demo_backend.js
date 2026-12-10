@@ -898,6 +898,71 @@ const StaticBackend = (() => {
       return { feed, profitability: feedProfitability(db) };
     }
 
+    // WhatsApp Grup Botu & Rapor uç noktaları
+    if (path.startsWith("/api/whatsapp") && typeof StaticWhatsAppBot !== "undefined") {
+      StaticWhatsAppBot.ensureWaStore(db);
+      const waHelpers = {
+        todayIso,
+        addDays,
+        saveDb,
+        feedProfitability,
+        getActiveWithdrawalForAnimal,
+        evaluateMilkAnomaly,
+        recalculateAllScores,
+        checkInbreeding,
+      };
+      if (path === "/api/whatsapp/config" && method === "GET") {
+        saveDb(db);
+        return db.wa_settings;
+      }
+      if (path === "/api/whatsapp/config" && method === "PUT") {
+        const body = await parseBody(options);
+        Object.assign(db.wa_settings, body);
+        saveDb(db);
+        return db.wa_settings;
+      }
+      if (path === "/api/whatsapp/history" && method === "GET") {
+        saveDb(db);
+        return {
+          messages: db.wa_logs,
+          pending_intent: db.wa_session.pending_intent,
+          missing_field: db.wa_session.missing_field,
+        };
+      }
+      if (path === "/api/whatsapp/history" && method === "DELETE") {
+        db.wa_logs = [];
+        db.wa_session = { pending_intent: null, missing_field: null, pending_payload: null };
+        StaticWhatsAppBot.ensureWaStore(db);
+        saveDb(db);
+        return { cleared: true };
+      }
+      if (path === "/api/whatsapp/message" && method === "POST") {
+        const body = await parseBody(options);
+        return StaticWhatsAppBot.processMessage(db, waHelpers, body.message || "");
+      }
+      if (path === "/api/whatsapp/report" && method === "GET") {
+        const period = u.searchParams.get("period") || "weekly";
+        const text = StaticWhatsAppBot.buildReport(db, waHelpers, period);
+        const phone = (db.wa_settings.phone_number || "").replace(/\D/g, "");
+        const waLink = phone
+          ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
+          : `https://wa.me/?text=${encodeURIComponent(text)}`;
+        return { period, report_text: text, wa_link: waLink };
+      }
+      if (path === "/api/whatsapp/send-report" && method === "POST") {
+        const body = await parseBody(options);
+        const period = body.period || "weekly";
+        const text = StaticWhatsAppBot.buildReport(db, waHelpers, period);
+        StaticWhatsAppBot.addLog(db, "outgoing", text, `scheduled_report_${period}`, "Rapor gönderildi");
+        saveDb(db);
+        const phone = (db.wa_settings.phone_number || "").replace(/\D/g, "");
+        const waLink = phone
+          ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
+          : `https://wa.me/?text=${encodeURIComponent(text)}`;
+        return { report_text: text, sent_remote: false, wa_link: waLink };
+      }
+    }
+
     throw makeErr(404, `Desteklenmeyen statik uç nokta: ${path}`);
   }
 

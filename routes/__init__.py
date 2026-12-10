@@ -12,6 +12,7 @@ def register_blueprints(app: Flask) -> None:
     from routes.milk_routes import milk_bp
     from routes.reproduction_routes import reproduction_bp
     from routes.task_routes import task_bp
+    from routes.whatsapp_routes import whatsapp_bp
 
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(animal_bp)
@@ -20,3 +21,4 @@ def register_blueprints(app: Flask) -> None:
     app.register_blueprint(milk_bp)
     app.register_blueprint(health_bp)
     app.register_blueprint(feed_bp)
+    app.register_blueprint(whatsapp_bp)

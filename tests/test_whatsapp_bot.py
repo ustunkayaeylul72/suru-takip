@@ -1,0 +1,143 @@
+"""WhatsApp Grup Botu, Çok Turlu Eksik Bilgi Tamamlama ve Raporlama Testleri."""
+
+import tempfile
+import unittest
+from datetime import date
+
+from app import create_app
+from models import Animal, AutomatedTask, FeedInventory, HealthRecord, MilkRecord, db
+from services.seed_data import seed_database_if_empty
+
+
+class WhatsAppBotTestCase(unittest.TestCase):
+    """WhatsApp doğal dil ayrıştırma, eksik bilgi diyaloğu ve webhook testleri."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.app = create_app(
+            {
+                "TESTING": True,
+                "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+                "UPLOAD_FOLDER": self.temp_dir.name,
+            }
+        )
+        self.client = self.app.test_client()
+        with self.app.app_context():
+            db.create_all()
+            seed_database_if_empty()
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+        self.temp_dir.cleanup()
+
+    def test_milk_message_populates_milk_records(self):
+        """WhatsApp mesajından günlük sabah/akşam tank sütü kaydı tabloya işlenmeli."""
+        res = self.client.post(
+            "/api/whatsapp/message",
+            json={"message": "Sabah 68 akşam 62 litre süt"},
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertEqual(data["intent"], "milk_tank")
+        self.assertTrue(data["data_changed"])
+
+        with self.app.app_context():
+            rec = MilkRecord.query.filter_by(
+                record_date=date.today(), record_scope="Sürü Tank Toplamı"
+            ).first()
+            self.assertIsNotNone(rec)
+            self.assertEqual(rec.morning_liters, 68.0)
+            self.assertEqual(rec.evening_liters, 62.0)
+            self.assertEqual(rec.total_liters, 130.0)
+
+    def test_multiturn_calving_missing_ear_tag_and_name(self):
+        """Küpesi olmayan yeni doğan buzağıda sistem isim/cinsiyet sorup geçici kodla kaydetmeli."""
+        # 1. Tur: Sadece anne adı verilmiş -> sistem yavru adı + cinsiyet ister
+        r1 = self.client.post(
+            "/api/whatsapp/message",
+            json={"message": "Sarıkız doğum yaptı", "sender": "farmer1"},
+        )
+        self.assertEqual(r1.status_code, 200)
+        d1 = r1.get_json()
+        self.assertTrue(d1["awaiting_reply"])
+        self.assertEqual(d1["intent"], "calving_calf")
+
+        # 2. Tur: Kullanıcı küpesi yok, isim ve cinsiyet yazıyor
+        r2 = self.client.post(
+            "/api/whatsapp/message",
+            json={"message": "Dişi, Pamuk", "sender": "farmer1"},
+        )
+        self.assertEqual(r2.status_code, 200)
+        d2 = r2.get_json()
+        self.assertEqual(d2["intent"], "calving_completed")
+        self.assertTrue(d2["data_changed"])
+
+        with self.app.app_context():
+            calf = Animal.query.filter_by(name="Pamuk", status="Buzağı").first()
+            self.assertIsNotNone(calf)
+            self.assertEqual(calf.mother_ear_tag, "TR-35-001421")
+            self.assertTrue(calf.ear_tag.startswith("YAVRU-"))
+            tasks = AutomatedTask.query.filter_by(animal_id=calf.id).all()
+            self.assertEqual(len(tasks), 4)
+
+    def test_insemination_inbreeding_shield_and_confirm_via_whatsapp(self):
+        """WhatsApp üzerinden akrabalı tohumlamada uyarı vermeli, ONAY ile kaydetmeli."""
+        # Fındık (baba: BOGA-HOL-902)
+        r1 = self.client.post(
+            "/api/whatsapp/message",
+            json={"message": "Fındık tohumlandı BOGA-HOL-902", "sender": "farmer2"},
+        )
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.get_json()["intent"], "insemination_confirm")
+        self.assertTrue(r1.get_json()["awaiting_reply"])
+
+        r2 = self.client.post(
+            "/api/whatsapp/message",
+            json={"message": "ONAY", "sender": "farmer2"},
+        )
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.get_json()["intent"], "reproduction_insemination")
+        self.assertTrue(r2.get_json()["data_changed"])
+
+    def test_feed_health_and_weekly_monthly_reports(self):
+        """Yem stok, sağlık arınma ve haftalık/aylık rapor üretimi ile webhook doğrulaması."""
+        # Yem
+        rf = self.client.post(
+            "/api/whatsapp/message", json={"message": "Yonca 500 kg geldi"}
+        )
+        self.assertTrue(rf.get_json()["data_changed"])
+        with self.app.app_context():
+            yonca = FeedInventory.query.filter(FeedInventory.feed_name.ilike("%Yonca%")).first()
+            self.assertEqual(yonca.current_stock_kg, 720.0)
+
+        # Sağlık arınma
+        rh = self.client.post(
+            "/api/whatsapp/message", json={"message": "Papatya mastitis 5 gün arınma"}
+        )
+        self.assertTrue(rh.get_json()["data_changed"])
+        with self.app.app_context():
+            papatya = Animal.query.filter_by(name="Papatya").first()
+            hr = HealthRecord.query.filter_by(animal_id=papatya.id).first()
+            self.assertEqual(hr.withdrawal_days, 5)
+
+        # Raporlar
+        rw = self.client.get("/api/whatsapp/report?period=weekly")
+        self.assertEqual(rw.status_code, 200)
+        self.assertIn("HAFTALIK SÜRÜ RAPORU", rw.get_json()["report_text"])
+
+        rm = self.client.post("/api/whatsapp/send-report", json={"period": "monthly"})
+        self.assertEqual(rm.status_code, 200)
+        self.assertIn("AYLIK SÜRÜ RAPORU", rm.get_json()["report_text"])
+
+        # Meta Webhook GET challenge
+        wh = self.client.get(
+            "/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=suru-takip-wp-token&hub.challenge=12345"
+        )
+        self.assertEqual(wh.status_code, 200)
+        self.assertEqual(wh.get_data(as_text=True), "12345")
+
+
+if __name__ == "__main__":
+    unittest.main()

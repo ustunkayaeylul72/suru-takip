@@ -10,6 +10,7 @@ from models.task import AutomatedTask  # noqa: E402
 from models.milk import MilkRecord  # noqa: E402
 from models.health import HealthRecord  # noqa: E402
 from models.feed import FeedInventory, AppSetting  # noqa: E402
+from models.whatsapp import WhatsAppSession, WhatsAppMessageLog  # noqa: E402
 
 __all__ = [
     "db",
@@ -20,4 +21,6 @@ __all__ = [
     "HealthRecord",
     "FeedInventory",
     "AppSetting",
+    "WhatsAppSession",
+    "WhatsAppMessageLog",
 ]

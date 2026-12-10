@@ -71,6 +71,7 @@ function switchView(viewName) {
   }
   if (viewName === "milk-feed") loadMilkAndFeedScreen();
   if (viewName === "bulk") loadBulkScreen();
+  if (viewName === "whatsapp") loadWhatsAppScreen();
 }
 
 function togglePastureFullscreen(force) {
@@ -1179,6 +1180,7 @@ document.addEventListener("DOMContentLoaded", () => {
     );
   }
   initSlingshotGameUI();
+  initWhatsAppUI();
 
   document.getElementById("togglePastureFullscreenBtn")?.addEventListener("click", () => togglePastureFullscreen());
   document.getElementById("stageFullscreenBtn")?.addEventListener("click", () => togglePastureFullscreen(true));
@@ -1376,4 +1378,118 @@ function initSlingshotGameUI() {
     closeModal("slingshotEndModal");
     SlingshotGame.nextLevel();
   });
+}
+
+// =========================================================================
+// WHATSAPP GRUP ASİSTANI KONTROLCÜSÜ
+// =========================================================================
+function formatWaBubbleText(text) {
+  let html = escapeHtml(text);
+  html = html.replace(/\*([^*\n]+)\*/g, "<strong>$1</strong>");
+  html = html.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  return html;
+}
+
+async function loadWhatsAppScreen() {
+  try {
+    const [{ data: cfg }, { data: hist }, { data: rep }] = await Promise.all([
+      apiRequest("/api/whatsapp/config"),
+      apiRequest("/api/whatsapp/history"),
+      apiRequest("/api/whatsapp/report?period=weekly"),
+    ]);
+
+    document.getElementById("waGroupNameInput").value = cfg.group_name || "Süt Takibi";
+    document.getElementById("waFreqSelect").value = cfg.report_frequency || "Haftalık";
+    document.getElementById("waPhoneInput").value = cfg.phone_number || "";
+    document.getElementById("waTokenInput").value = cfg.verify_token || "suru-takip-wp-token";
+    document.getElementById("waHeaderGroupName").textContent = `${cfg.group_name || "Süt Takibi"} (WhatsApp Grubu)`;
+    document.getElementById("waOpenRealAppBtn").href = rep.wa_link || "https://wa.me/";
+
+    const statusEl = document.getElementById("waSessionStatusText");
+    statusEl.textContent = hist.pending_intent
+      ? "⏳ Eksik bilgi bekleniyor — yanıtınızı yazın (veya 'iptal')"
+      : `Bot aktif (${cfg.report_frequency || "Haftalık"} rapor) · Veriler otomatik tablolara işlenir`;
+
+    const chatEl = document.getElementById("waChatMessages");
+    const msgs = hist.messages || [];
+    chatEl.innerHTML = msgs.length
+      ? msgs
+          .map(
+            (m) => `
+          <div class="wa-bubble ${escapeHtml(m.direction)}">
+            <div>${formatWaBubbleText(m.message_text)}</div>
+            <div class="wa-bubble-meta">
+              ${m.action_summary ? escapeHtml(m.action_summary) + " · " : ""}${(m.created_at || "").slice(11, 16)}
+            </div>
+          </div>
+        `
+          )
+          .join("")
+      : `<div class="wa-bubble outgoing">👋 Grubunuza mesaj yazın; süt, doğum, yem, üreme ve sağlık kayıtları otomatik işlensin!</div>`;
+    chatEl.scrollTop = chatEl.scrollHeight;
+  } catch (err) {
+    showToast(err.message || "WhatsApp ekranı yüklenemedi.", true);
+  }
+}
+
+function initWhatsAppUI() {
+  const sendMsg = async (text) => {
+    const clean = (text || "").trim();
+    if (!clean) return;
+    try {
+      const { data } = await apiRequest("/api/whatsapp/message", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: clean }),
+      });
+      document.getElementById("waMessageInput").value = "";
+      await loadWhatsAppScreen();
+      if (data.data_changed) {
+        syncPastureHerd();
+        showToast("WhatsApp mesajı tablolara işlendi!");
+      }
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  };
+
+  document.getElementById("waChatForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    sendMsg(document.getElementById("waMessageInput").value);
+  });
+
+  document.querySelectorAll(".wa-chip").forEach((chip) => {
+    chip.addEventListener("click", () => sendMsg(chip.dataset.msg));
+  });
+
+  document.getElementById("waClearChatBtn")?.addEventListener("click", async () => {
+    await apiRequest("/api/whatsapp/history", { method: "DELETE" });
+    loadWhatsAppScreen();
+  });
+
+  document.getElementById("waSettingsForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const payload = Object.fromEntries(new FormData(e.target).entries());
+    await apiRequest("/api/whatsapp/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    showToast("WhatsApp grup ve rapor ayarları kaydedildi.");
+    loadWhatsAppScreen();
+  });
+
+  const sendReport = async (period) => {
+    const { data } = await apiRequest("/api/whatsapp/send-report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ period }),
+    });
+    document.getElementById("waOpenRealAppBtn").href = data.wa_link || "https://wa.me/";
+    await loadWhatsAppScreen();
+    showToast(`${period === "monthly" ? "Aylık" : "Haftalık"} rapor WhatsApp grubuna eklendi.`);
+  };
+
+  document.getElementById("waSendWeeklyBtn")?.addEventListener("click", () => sendReport("weekly"));
+  document.getElementById("waSendMonthlyBtn")?.addEventListener("click", () => sendReport("monthly"));
 }

@@ -7,7 +7,7 @@
   <title>Akıllı Sürü Takip ve Karar Destek Sistemi</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/css/app.css?v=9" />
+  <link rel="stylesheet" href="/static/css/app.css?v=10" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/matter-js@0.19.0/build/matter.min.js" defer></script>
@@ -589,6 +589,75 @@
         </form>
       </div>
     </section>
+
+    <!-- ==================== EKRAN 5: WHATSAPP GRUP ASİSTANI ==================== -->
+    <section id="view-whatsapp" class="view-section">
+      <div class="wa-chat-shell">
+        <div class="wa-chat-header">
+          <div>
+            <div style="font-weight:800; font-size:1.02rem;" id="waHeaderGroupName">Süt Takibi (WhatsApp Grubu)</div>
+            <div style="font-size:0.74rem; opacity:0.88;" id="waSessionStatusText">Bot aktif · Yazdığınız veriler otomatik tablolara işlenir</div>
+          </div>
+          <button id="waClearChatBtn" class="btn btn-sm" style="background:rgba(255,255,255,0.18); color:#fff; min-height:34px;" type="button">Temizle</button>
+        </div>
+
+        <div id="waChatMessages" class="wa-chat-body"></div>
+
+        <div class="wa-quick-chips">
+          <button type="button" class="wa-chip" data-msg="Sabah 68 akşam 62 litre süt">🥛 Sabah 68 akşam 62 L süt</button>
+          <button type="button" class="wa-chip" data-msg="Sarıkız doğum yaptı">🐮 Sarıkız doğum yaptı</button>
+          <button type="button" class="wa-chip" data-msg="Fındık tohumlandı BOGA-HOL-902">💉 Fındık tohumlandı (Akrabalık testi)</button>
+          <button type="button" class="wa-chip" data-msg="Yonca 500 kg geldi">🌾 Yonca 500 kg geldi</button>
+          <button type="button" class="wa-chip" data-msg="Papatya mastitis 5 gün arınma">🚫 Papatya mastitis 5 gün arınma</button>
+          <button type="button" class="wa-chip" data-msg="Haftalık rapor">📊 Haftalık rapor</button>
+        </div>
+
+        <form id="waChatForm" class="wa-input-bar">
+          <input id="waMessageInput" class="input" placeholder="Gruba mesaj yazın (örn. Sabah 65 akşam 60 litre süt)..." autocomplete="off" />
+          <button class="btn btn-success" type="submit" style="white-space:nowrap;">Gönder</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Otomatik WhatsApp Raporları &amp; Grup Ayarları</div>
+        <form id="waSettingsForm" class="form-grid form-grid-2">
+          <div>
+            <label class="field-label">WhatsApp Grup Adı</label>
+            <input class="input" id="waGroupNameInput" name="group_name" value="Süt Takibi" />
+          </div>
+          <div>
+            <label class="field-label">Rapor Sıklığı</label>
+            <select class="select" id="waFreqSelect" name="report_frequency">
+              <option value="Haftalık">Haftalık</option>
+              <option value="Aylık">Aylık</option>
+              <option value="Kapalı">Kapalı (Manuel)</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Hedef Telefon (Opsiyonel, 905...)</label>
+            <input class="input" id="waPhoneInput" name="phone_number" placeholder="905xxxxxxxxx" />
+          </div>
+          <div>
+            <label class="field-label">Webhook Verify Token</label>
+            <input class="input" id="waTokenInput" name="verify_token" value="suru-takip-wp-token" />
+          </div>
+          <div style="grid-column: 1 / -1;">
+            <button class="btn btn-primary btn-block" type="submit">WhatsApp Ayarlarını Kaydet</button>
+          </div>
+        </form>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+          <button id="waSendWeeklyBtn" class="btn btn-outline btn-sm" style="flex:1;" type="button">📊 Haftalık Rapor At</button>
+          <button id="waSendMonthlyBtn" class="btn btn-outline btn-sm" style="flex:1;" type="button">📅 Aylık Rapor At</button>
+          <a id="waOpenRealAppBtn" class="btn btn-success btn-sm" style="flex:1;" target="_blank" rel="noopener">📱 Gerçek WhatsApp'ta Gönder</a>
+        </div>
+
+        <div style="margin-top:12px; padding:10px 12px; border-radius:10px; background:var(--surface-alt); font-size:0.8rem; color:var(--muted);">
+          <strong>Gerçek WhatsApp Webhook Bağlantısı (Meta Cloud API):</strong><br/>
+          Callback URL: <code>/api/whatsapp/webhook</code> · Ortam değişkenleri: <code>WA_ACCESS_TOKEN</code> ve <code>WA_PHONE_NUMBER_ID</code>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Alt Gezinme Çubuğu -->
@@ -607,7 +676,11 @@
     </button>
     <button class="nav-item" data-view="bulk" type="button">
       <span class="nav-icon">&#9989;</span>
-      <span>Toplu İşlem</span>
+      <span>Toplu</span>
+    </button>
+    <button class="nav-item" data-view="whatsapp" type="button">
+      <span class="nav-icon">&#128172;</span>
+      <span>WhatsApp</span>
     </button>
   </nav>
 
@@ -789,15 +862,16 @@
     </div>
   </div>
 
-  <script src="/static/js/demo_backend.js?v=9"></script>
-  <script src="/static/js/pasture_3d.js?v=9"></script>
-  <script src="/static/js/slingshot_audio.js?v=9"></script>
-  <script src="/static/js/slingshot_levels.js?v=9"></script>
-  <script src="/static/js/slingshot_game.js?v=9"></script>
-  <script src="/static/js/api.js?v=9"></script>
-  <script src="/static/js/image_utils.js?v=9"></script>
-  <script src="/static/js/qr_scanner.js?v=9"></script>
-  <script src="/static/js/charts.js?v=9"></script>
-  <script src="/static/js/app.js?v=9"></script>
+  <script src="/static/js/whatsapp_bot_static.js?v=10"></script>
+  <script src="/static/js/demo_backend.js?v=10"></script>
+  <script src="/static/js/pasture_3d.js?v=10"></script>
+  <script src="/static/js/slingshot_audio.js?v=10"></script>
+  <script src="/static/js/slingshot_levels.js?v=10"></script>
+  <script src="/static/js/slingshot_game.js?v=10"></script>
+  <script src="/static/js/api.js?v=10"></script>
+  <script src="/static/js/image_utils.js?v=10"></script>
+  <script src="/static/js/qr_scanner.js?v=10"></script>
+  <script src="/static/js/charts.js?v=10"></script>
+  <script src="/static/js/app.js?v=10"></script>
 </body>
 </html>
