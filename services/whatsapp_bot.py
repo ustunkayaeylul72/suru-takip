@@ -10,6 +10,7 @@ WhatsApp üzerinden karşılıklı soru sorarak tamamlar.
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import date, timedelta
 
@@ -154,8 +155,8 @@ def get_whatsapp_settings() -> dict:
     defaults = {
         "wa_group_name": "Süt Takibi",
         "wa_report_frequency": "Haftalık",
-        "wa_phone_number": "",
-        "wa_verify_token": "suru-takip-wp-token",
+        "wa_phone_number": os.environ.get("WA_DEFAULT_PHONE", ""),
+        "wa_verify_token": os.environ.get("WA_VERIFY_TOKEN", "suru-takip-wp-token"),
         "wa_auto_report_enabled": "true",
     }
     rows = AppSetting.query.filter(AppSetting.key.in_(list(defaults.keys()))).all()

@@ -9,6 +9,7 @@ from config import Config
 from models import db
 from routes import register_blueprints
 from services.seed_data import seed_database_if_empty
+from services.whatsapp_scheduler import init_whatsapp_scheduler
 
 
 def create_app(config_object: type[Config] | dict | None = None) -> Flask:
@@ -45,6 +46,7 @@ def create_app(config_object: type[Config] | dict | None = None) -> Flask:
         db.create_all()
         if not app.config.get("TESTING", False):
             seed_database_if_empty()
+            init_whatsapp_scheduler(app)
 
     return app
 

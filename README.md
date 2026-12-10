@@ -47,3 +47,31 @@ python app.py
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+---
+
+## Gerçek WhatsApp Hesabınızı Bağlama (Ücretsiz Meta Cloud API + Render)
+
+Uygulamadaki **💬 WhatsApp** sekmesi yerel/GitHub Pages üzerinde mesaj ayrıştırmayı test etmenizi sağlar. Telefonunuzdaki **gerçek WhatsApp** hesabınızdan yazdığınız mesajların sunucuya gelmesi ve haftalık/aylık raporların telefonunuza otomatik düşmesi için:
+
+### Adım 1: Python Sunucusunu Ücretsiz Yayına Alın (Render.com)
+1. [render.com](https://render.com) üzerinde GitHub hesabınızla oturum açın.
+2. **New → Blueprint** (veya **Web Service**) seçip `ustunkayaeylul72/suru-takip` deposunu bağlayın (`render.yaml` ve `Procfile` otomatik algılanır).
+3. Verilerin sunucu yeniden başladığında silinmemesi için ücretsiz bir PostgreSQL (`Neon.tech` veya `Render Postgres`) bağlantı adresini `DATABASE_URL` ortam değişkenine ekleyin.
+4. Deploy tamamlandığında adresiniz şu şekilde olur: `https://<uygulama-adiniz>.onrender.com`
+
+### Adım 2: Meta Developer Panelinden Ücretsiz WhatsApp Cloud API Alın
+1. [developers.facebook.com](https://developers.facebook.com) → **My Apps → Create App → Business → WhatsApp** ürününü ekleyin.
+2. **WhatsApp → API Setup** ekranından şu iki bilgiyi kopyalayın:
+   - `Temporary / Permanent Access Token` → Render'da **`WA_ACCESS_TOKEN`** değişkenine yapıştırın.
+   - `Phone Number ID` → Render'da **`WA_PHONE_NUMBER_ID`** değişkenine yapıştırın.
+   - Kendi numaranızı `To` listesine ekleyin (`WA_DEFAULT_PHONE` olarak `905xxxxxxxxx` girin).
+3. **WhatsApp → Configuration → Webhook → Edit** bölümüne girin:
+   - **Callback URL:** `https://<uygulama-adiniz>.onrender.com/api/whatsapp/webhook`
+   - **Verify Token:** `suru-takip-wp-token` (veya Render'daki `WA_VERIFY_TOKEN` değeriniz)
+   - Doğrulama sonrası **Webhook Fields → `messages`** kutucuğunu **Subscribe** edin.
+
+### Maliyet Notu
+- **Gelen mesajlar:** Her zaman **ücretsiz**.
+- **24 saat yanıt penceresi içi (Servis mesajları):** Aylık **ilk 1.000 mesaj ücretsiz** (tek bir çiftlik için ücretsiz sınırın içinde kalır).
+- **Test Numarası:** Kredi kartı eklemeden 5 kayıtlı numaraya kadar ücretsiz kullanılabilir. *(Meta resmi API'si normal çok kişili WhatsApp gruplarını desteklemez; telefonunuzdan bota birebir yazarak kullanılır.)*

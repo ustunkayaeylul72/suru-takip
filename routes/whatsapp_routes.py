@@ -1,9 +1,7 @@
 """WhatsApp Grup Botu, Meta Cloud API Webhook ve Haftalık/Aylık Rapor Rotaları."""
 
-import os
 from urllib.parse import quote
 
-import requests as http_requests
 from flask import Blueprint, jsonify, request
 
 from models import WhatsAppMessageLog, WhatsAppSession, db
@@ -13,34 +11,14 @@ from services.whatsapp_bot import (
     process_whatsapp_message,
     save_whatsapp_settings,
 )
+from services.whatsapp_scheduler import send_whatsapp_cloud_message
 
 whatsapp_bp = Blueprint("whatsapp", __name__)
 
 
 def _send_via_meta_cloud_api(to_phone: str, message_text: str) -> bool:
     """Ortam değişkenlerinde Meta Cloud API anahtarları tanımlıysa gerçek WhatsApp yanıtı yollar."""
-    token = os.environ.get("WA_ACCESS_TOKEN", "").strip()
-    phone_id = os.environ.get("WA_PHONE_NUMBER_ID", "").strip()
-    if not token or not phone_id or not to_phone:
-        return False
-    try:
-        resp = http_requests.post(
-            f"https://graph.facebook.com/v19.0/{phone_id}/messages",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "messaging_product": "whatsapp",
-                "to": to_phone,
-                "type": "text",
-                "text": {"body": message_text[:4000]},
-            },
-            timeout=6,
-        )
-        return resp.ok
-    except Exception:
-        return False
+    return send_whatsapp_cloud_message(to_phone, message_text)
 
 
 @whatsapp_bp.route("/api/whatsapp/webhook", methods=["GET"])

@@ -3,10 +3,13 @@
 import tempfile
 import unittest
 from datetime import date
+from unittest.mock import patch
 
 from app import create_app
-from models import Animal, AutomatedTask, FeedInventory, HealthRecord, MilkRecord, db
+from models import Animal, AutomatedTask, FeedInventory, HealthRecord, MilkRecord, WhatsAppMessageLog, db
 from services.seed_data import seed_database_if_empty
+from services.whatsapp_bot import save_whatsapp_settings
+from services.whatsapp_scheduler import run_scheduled_whatsapp_report_job
 
 
 class WhatsAppBotTestCase(unittest.TestCase):
@@ -137,6 +140,34 @@ class WhatsAppBotTestCase(unittest.TestCase):
         )
         self.assertEqual(wh.status_code, 200)
         self.assertEqual(wh.get_data(as_text=True), "12345")
+
+    @patch("services.whatsapp_scheduler.send_whatsapp_cloud_message", return_value=True)
+    def test_scheduled_weekly_and_monthly_report_job(self, mock_send):
+        """Pazar günü haftalık, ayın 1'inde aylık otomatik rapor zamanlayıcısı çalışmalı."""
+        with self.app.app_context():
+            save_whatsapp_settings(
+                {
+                    "report_frequency": "Haftalık",
+                    "phone_number": "905551112233",
+                    "auto_report_enabled": True,
+                }
+            )
+            # Çarşamba (2026-12-09) -> haftalık rapor günü değil
+            res_wed = run_scheduled_whatsapp_report_job(ref_date=date(2026, 12, 9))
+            self.assertFalse(res_wed["sent"])
+
+            # Pazar (2026-12-13) -> haftalık rapor gönderilmeli
+            res_sun = run_scheduled_whatsapp_report_job(ref_date=date(2026, 12, 13))
+            self.assertTrue(res_sun["sent"])
+            self.assertEqual(res_sun["period"], "weekly")
+            mock_send.assert_called_once()
+
+            # Aylık ayar + ayın 1'i (2026-12-01)
+            save_whatsapp_settings({"report_frequency": "Aylık"})
+            res_mon = run_scheduled_whatsapp_report_job(ref_date=date(2026, 12, 1))
+            self.assertTrue(res_mon["sent"])
+            self.assertEqual(res_mon["period"], "monthly")
+            self.assertGreaterEqual(WhatsAppMessageLog.query.count(), 2)
 
 
 if __name__ == "__main__":
