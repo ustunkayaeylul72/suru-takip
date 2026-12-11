@@ -37,8 +37,13 @@ def send_whatsapp_cloud_message(to_phone: str, message_text: str) -> bool:
             },
             timeout=8,
         )
+        if not resp.ok:
+            print(f"[WA_SEND_ERROR] to={clean_phone} status={resp.status_code} body={resp.text}", flush=True)
+        else:
+            print(f"[WA_SEND_OK] to={clean_phone}", flush=True)
         return resp.ok
-    except Exception:
+    except Exception as exc:
+        print(f"[WA_SEND_EXCEPTION] {exc}", flush=True)
         return False
 
 
