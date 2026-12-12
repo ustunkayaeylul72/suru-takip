@@ -1392,18 +1392,33 @@ function formatWaBubbleText(text) {
 
 async function loadWhatsAppScreen() {
   try {
-    const [{ data: cfg }, { data: hist }, { data: rep }] = await Promise.all([
+    const [{ data: cfg }, { data: hist }, { data: rep }, { data: tgSt }] = await Promise.all([
       apiRequest("/api/whatsapp/config"),
       apiRequest("/api/whatsapp/history"),
       apiRequest("/api/whatsapp/report?period=weekly"),
+      apiRequest("/api/telegram/status"),
     ]);
 
     document.getElementById("waGroupNameInput").value = cfg.group_name || "Süt Takibi";
     document.getElementById("waFreqSelect").value = cfg.report_frequency || "Haftalık";
     document.getElementById("waPhoneInput").value = cfg.phone_number || "";
     document.getElementById("waTokenInput").value = cfg.verify_token || "suru-takip-wp-token";
-    document.getElementById("waHeaderGroupName").textContent = `${cfg.group_name || "Süt Takibi"} (WhatsApp Grubu)`;
+    const tgChatEl = document.getElementById("tgChatIdInput");
+    if (tgChatEl) tgChatEl.value = cfg.telegram_chat_id || tgSt.chat_id || "";
+    document.getElementById("waHeaderGroupName").textContent = `${cfg.group_name || "Süt Takibi"} (Telegram / WhatsApp)`;
     document.getElementById("waOpenRealAppBtn").href = rep.wa_link || "https://wa.me/";
+
+    const tgBox = document.getElementById("tgConnectionBox");
+    if (tgBox) {
+      if (tgSt.static_mode) {
+        tgBox.innerHTML = "<strong>Telegram Bot Bağlantısı:</strong> Gerçek Telegram mesajlaşması için uygulamayı Render sunucu linkinizden açıp <code>TELEGRAM_BOT_TOKEN</code> tanımlayın.";
+      } else if (tgSt.token_configured) {
+        tgBox.innerHTML = `✅ <strong>Telegram Bot Token Tanımlı!</strong> Webhook: <code>${escapeHtml(tgSt.webhook_url || "/api/telegram/webhook")}</code>` +
+          (tgSt.chat_id ? ` · Aktif Chat ID: <code>${escapeHtml(tgSt.chat_id)}</code>` : " · Bota ilk mesajı atınca Chat ID otomatik bağlanır.");
+      } else {
+        tgBox.innerHTML = `⏳ <strong>Telegram Bot Bekliyor:</strong> Render Environment içine <code>TELEGRAM_BOT_TOKEN</code> ekleyip <strong>Telegram Webhook Bağla</strong> butonuna basın.`;
+      }
+    }
 
     const statusEl = document.getElementById("waSessionStatusText");
     statusEl.textContent = hist.pending_intent
@@ -1492,4 +1507,20 @@ function initWhatsAppUI() {
 
   document.getElementById("waSendWeeklyBtn")?.addEventListener("click", () => sendReport("weekly"));
   document.getElementById("waSendMonthlyBtn")?.addEventListener("click", () => sendReport("monthly"));
+  document.getElementById("tgBindWebhookBtn")?.addEventListener("click", async () => {
+    try {
+      const { data } = await apiRequest("/api/telegram/set-webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      showToast("Telegram webhook başarıyla bağlandı!");
+      await loadWhatsAppScreen();
+      if (data?.webhook_url) {
+        console.info("Telegram webhook:", data.webhook_url);
+      }
+    } catch (err) {
+      showToast(err.message || "Telegram webhook bağlanamadı.", true);
+    }
+  });
 }

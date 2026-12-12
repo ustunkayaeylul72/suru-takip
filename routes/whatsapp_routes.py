@@ -1,5 +1,6 @@
 """WhatsApp Grup Botu, Meta Cloud API Webhook ve Haftalık/Aylık Rapor Rotaları."""
 
+import os
 from urllib.parse import quote
 
 from flask import Blueprint, jsonify, request
@@ -9,9 +10,14 @@ from services.whatsapp_bot import (
     build_whatsapp_report,
     get_whatsapp_settings,
     process_whatsapp_message,
+    remember_telegram_chat_id,
     save_whatsapp_settings,
 )
-from services.whatsapp_scheduler import send_whatsapp_cloud_message
+from services.whatsapp_scheduler import (
+    register_telegram_webhook,
+    send_telegram_message,
+    send_whatsapp_cloud_message,
+)
 
 whatsapp_bp = Blueprint("whatsapp", __name__)
 
@@ -85,22 +91,35 @@ def send_simulated_group_message():
     return jsonify(res), 200
 
 
+def _history_sender_keys(explicit_sender: str) -> list[str]:
+    if explicit_sender:
+        return [explicit_sender]
+    keys = ["group_default"]
+    settings = get_whatsapp_settings()
+    tg_id = (settings.get("telegram_chat_id") or os.environ.get("TELEGRAM_CHAT_ID", "")).strip()
+    if tg_id:
+        keys.append(f"tg:{tg_id}")
+    return keys
+
+
 @whatsapp_bp.route("/api/whatsapp/history", methods=["GET"])
 def get_whatsapp_history():
-    """WhatsApp grup mesaj geçmişini ve aktif eksik-bilgi oturumunu döndürür."""
-    sender = (request.args.get("sender") or "group_default").strip()
+    """WhatsApp/Telegram grup mesaj geçmişini ve aktif eksik-bilgi oturumunu döndürür."""
+    explicit_sender = (request.args.get("sender") or "").strip()
+    keys = _history_sender_keys(explicit_sender)
     logs = (
-        WhatsAppMessageLog.query.filter_by(sender_key=sender)
+        WhatsAppMessageLog.query.filter(WhatsAppMessageLog.sender_key.in_(keys))
         .order_by(WhatsAppMessageLog.id.asc())
         .limit(80)
         .all()
     )
-    session = WhatsAppSession.query.filter_by(sender_key=sender).first()
+    sessions = WhatsAppSession.query.filter(WhatsAppSession.sender_key.in_(keys)).all()
+    active_session = next((s for s in sessions if s.pending_intent), None)
     return jsonify(
         {
             "messages": [m.to_dict() for m in logs],
-            "pending_intent": session.pending_intent if session else None,
-            "missing_field": session.missing_field if session else None,
+            "pending_intent": active_session.pending_intent if active_session else None,
+            "missing_field": active_session.missing_field if active_session else None,
         }
     )
 
@@ -108,9 +127,10 @@ def get_whatsapp_history():
 @whatsapp_bp.route("/api/whatsapp/history", methods=["DELETE"])
 def clear_whatsapp_history():
     """Sohbet geçmişini ve bekleyen oturumu temizler."""
-    sender = (request.args.get("sender") or "group_default").strip()
-    WhatsAppMessageLog.query.filter_by(sender_key=sender).delete()
-    WhatsAppSession.query.filter_by(sender_key=sender).delete()
+    explicit_sender = (request.args.get("sender") or "").strip()
+    keys = _history_sender_keys(explicit_sender)
+    WhatsAppMessageLog.query.filter(WhatsAppMessageLog.sender_key.in_(keys)).delete(synchronize_session=False)
+    WhatsAppSession.query.filter(WhatsAppSession.sender_key.in_(keys)).delete(synchronize_session=False)
     db.session.commit()
     return jsonify({"cleared": True})
 
@@ -154,7 +174,102 @@ def post_whatsapp_report():
         )
     )
     db.session.commit()
-    sent_remote = _send_via_meta_cloud_api(settings["phone_number"], text)
+    sent_wa = _send_via_meta_cloud_api(settings["phone_number"], text)
+    tg_chat_id = settings.get("telegram_chat_id") or os.environ.get("TELEGRAM_CHAT_ID", "")
+    sent_tg = send_telegram_message(tg_chat_id, text)
+    sent_remote = sent_wa or sent_tg
     phone = "".join(ch for ch in settings["phone_number"] if ch.isdigit())
     wa_link = f"https://wa.me/{phone}?text={quote(text)}" if phone else f"https://wa.me/?text={quote(text)}"
-    return jsonify({"report_text": text, "sent_remote": sent_remote, "wa_link": wa_link})
+    return jsonify(
+        {
+            "report_text": text,
+            "sent_remote": sent_remote,
+            "sent_telegram": sent_tg,
+            "wa_link": wa_link,
+        }
+    )
+
+
+def _public_https_root() -> str:
+    """Render proxy arkasında dahi HTTPS tabanlı dış kök URL'yi döndürür."""
+    base = request.url_root.rstrip("/")
+    proto = request.headers.get("X-Forwarded-Proto", "")
+    if proto == "https" or ".onrender.com" in base:
+        base = base.replace("http://", "https://", 1)
+    return base
+
+
+@whatsapp_bp.route("/api/telegram/status", methods=["GET"])
+def telegram_status():
+    """Telegram bot yapılandırma durumunu (gizli anahtarı sızdırmadan) döndürür."""
+    settings = get_whatsapp_settings()
+    token_set = bool(os.environ.get("TELEGRAM_BOT_TOKEN", "").strip())
+    webhook_url = f"{_public_https_root()}/api/telegram/webhook"
+    return jsonify(
+        {
+            "token_configured": token_set,
+            "chat_id": settings.get("telegram_chat_id", ""),
+            "webhook_url": webhook_url,
+        }
+    )
+
+
+@whatsapp_bp.route("/api/telegram/set-webhook", methods=["POST"])
+def telegram_set_webhook():
+    """Telegram Bot API'sine Render webhook adresini tek tıkla kaydeder."""
+    data = request.get_json(silent=True) or {}
+    webhook_url = (data.get("webhook_url") or f"{_public_https_root()}/api/telegram/webhook").strip()
+    secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    result = register_telegram_webhook(webhook_url, secret_token=secret)
+    status_code = 200 if result.get("ok") else 400
+    return jsonify({"webhook_url": webhook_url, "telegram": result}), status_code
+
+
+@whatsapp_bp.route("/api/telegram/webhook", methods=["POST"])
+def receive_telegram_webhook():
+    """Telegram Bot API Update webhook'unu işler (birebir sohbet ve grup destekli)."""
+    expected_secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if expected_secret:
+        got_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+        if got_secret != expected_secret:
+            return jsonify({"error": "Geçersiz Telegram secret token."}), 403
+
+    body = request.get_json(silent=True) or {}
+    msg = body.get("message") or body.get("edited_message")
+    if not isinstance(msg, dict):
+        return jsonify({"ok": True, "ignored": "no_message"}), 200
+
+    if (msg.get("from") or {}).get("is_bot"):
+        return jsonify({"ok": True, "ignored": "bot_message"}), 200
+
+    text = (msg.get("text") or "").strip()
+    if not text:
+        return jsonify({"ok": True, "ignored": "empty_text"}), 200
+
+    chat = msg.get("chat") or {}
+    chat_id = chat.get("id")
+    if chat_id is None:
+        return jsonify({"ok": True, "ignored": "missing_chat_id"}), 200
+
+    settings = get_whatsapp_settings()
+    group_name = (chat.get("title") or settings["group_name"] or "Süt Takibi").strip()
+    remember_telegram_chat_id(str(chat_id))
+
+    res = process_whatsapp_message(
+        text,
+        sender_key=f"tg:{chat_id}",
+        group_name=group_name,
+    )
+    sent = send_telegram_message(chat_id, res["reply"])
+    return (
+        jsonify(
+            {
+                "ok": True,
+                "processed": True,
+                "telegram_sent": sent,
+                "intent": res.get("intent"),
+                "data_changed": res.get("data_changed", False),
+            }
+        ),
+        200,
+    )

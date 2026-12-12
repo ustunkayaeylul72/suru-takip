@@ -169,6 +169,88 @@ class WhatsAppBotTestCase(unittest.TestCase):
             self.assertEqual(res_mon["period"], "monthly")
             self.assertGreaterEqual(WhatsAppMessageLog.query.count(), 2)
 
+    def test_separate_morning_and_evening_milk_messages_merge(self):
+        """Aynı gün ayrı mesajlarla yazılan sabah ve akşam sütleri birbirini ezmemeli, toplanmalı."""
+        r1 = self.client.post("/api/whatsapp/message", json={"message": "Sabah 60 litre süt"})
+        self.assertEqual(r1.status_code, 200)
+        r2 = self.client.post("/api/whatsapp/message", json={"message": "Akşam 55 litre süt"})
+        self.assertEqual(r2.status_code, 200)
+
+        with self.app.app_context():
+            rec = MilkRecord.query.filter_by(
+                record_date=date.today(), record_scope="Sürü Tank Toplamı"
+            ).first()
+            self.assertIsNotNone(rec)
+            self.assertEqual(rec.morning_liters, 60.0)
+            self.assertEqual(rec.evening_liters, 55.0)
+            self.assertEqual(rec.total_liters, 115.0)
+
+    @patch("routes.whatsapp_routes.send_telegram_message", return_value=True)
+    def test_telegram_webhook_group_and_multiturn_flow(self, mock_tg_send):
+        """Telegram grup webhook'u /start, süt girişi ve çok turlu buzağı kaydını işlemeli."""
+        # 1. /start komutu
+        r_start = self.client.post(
+            "/api/telegram/webhook",
+            json={
+                "update_id": 1001,
+                "message": {
+                    "message_id": 1,
+                    "from": {"id": 42, "is_bot": False, "first_name": "Eylül"},
+                    "chat": {"id": -100999888, "type": "supergroup", "title": "Süt Takibi"},
+                    "text": "/start@SuruTakipBot",
+                },
+            },
+        )
+        self.assertEqual(r_start.status_code, 200)
+        self.assertEqual(r_start.get_json()["intent"], "help")
+        mock_tg_send.assert_called()
+
+        # 2. Eksik bilgili doğum -> soru sorulmalı
+        r_birth = self.client.post(
+            "/api/telegram/webhook",
+            json={
+                "update_id": 1002,
+                "message": {
+                    "message_id": 2,
+                    "from": {"id": 42, "is_bot": False, "first_name": "Eylül"},
+                    "chat": {"id": -100999888, "type": "supergroup", "title": "Süt Takibi"},
+                    "text": "Sarıkız doğum yaptı",
+                },
+            },
+        )
+        self.assertEqual(r_birth.status_code, 200)
+        self.assertEqual(r_birth.get_json()["intent"], "calving_calf")
+
+        # 3. Yanıt -> buzağı kaydedilmeli ve chat_id otomatik hatırlanmalı
+        r_reply = self.client.post(
+            "/api/telegram/webhook",
+            json={
+                "update_id": 1003,
+                "message": {
+                    "message_id": 3,
+                    "from": {"id": 42, "is_bot": False, "first_name": "Eylül"},
+                    "chat": {"id": -100999888, "type": "supergroup", "title": "Süt Takibi"},
+                    "text": "Dişi, Boncuk",
+                },
+            },
+        )
+        self.assertEqual(r_reply.status_code, 200)
+        self.assertEqual(r_reply.get_json()["intent"], "calving_completed")
+        self.assertTrue(r_reply.get_json()["data_changed"])
+
+        st = self.client.get("/api/telegram/status")
+        self.assertEqual(st.status_code, 200)
+        self.assertEqual(st.get_json()["chat_id"], "-100999888")
+
+        with self.app.app_context():
+            calf = Animal.query.filter_by(name="Boncuk", status="Buzağı").first()
+            self.assertIsNotNone(calf)
+
+        # Web geçmişi Telegram mesajlarını da kapsamalı
+        hist = self.client.get("/api/whatsapp/history")
+        self.assertEqual(hist.status_code, 200)
+        self.assertGreaterEqual(len(hist.get_json()["messages"]), 4)
+
 
 if __name__ == "__main__":
     unittest.main()

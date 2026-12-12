@@ -963,6 +963,13 @@ const StaticBackend = (() => {
       }
     }
 
+    if (path === "/api/telegram/status" && method === "GET") {
+      return { token_configured: false, chat_id: "", webhook_url: "/api/telegram/webhook", static_mode: true };
+    }
+    if (path === "/api/telegram/set-webhook" && method === "POST") {
+      throw makeErr(400, "Telegram webhook yalnızca canlı sunucu (Render) adresinden bağlanabilir.");
+    }
+
     throw makeErr(404, `Desteklenmeyen statik uç nokta: ${path}`);
   }
 

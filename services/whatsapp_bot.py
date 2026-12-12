@@ -158,6 +158,7 @@ def get_whatsapp_settings() -> dict:
         "wa_phone_number": os.environ.get("WA_DEFAULT_PHONE", ""),
         "wa_verify_token": os.environ.get("WA_VERIFY_TOKEN", "suru-takip-wp-token"),
         "wa_auto_report_enabled": "true",
+        "tg_chat_id": os.environ.get("TELEGRAM_CHAT_ID", ""),
     }
     rows = AppSetting.query.filter(AppSetting.key.in_(list(defaults.keys()))).all()
     for row in rows:
@@ -168,16 +169,18 @@ def get_whatsapp_settings() -> dict:
         "phone_number": defaults["wa_phone_number"],
         "verify_token": defaults["wa_verify_token"],
         "auto_report_enabled": defaults["wa_auto_report_enabled"] == "true",
+        "telegram_chat_id": defaults["tg_chat_id"],
     }
 
 
 def save_whatsapp_settings(payload: dict) -> dict:
-    """WhatsApp grup ve otomatik rapor ayarlarını kaydeder."""
+    """WhatsApp/Telegram grup ve otomatik rapor ayarlarını kaydeder."""
     mapping = {
         "group_name": "wa_group_name",
         "report_frequency": "wa_report_frequency",
         "phone_number": "wa_phone_number",
         "verify_token": "wa_verify_token",
+        "telegram_chat_id": "tg_chat_id",
     }
     for req_key, db_key in mapping.items():
         if req_key in payload and payload[req_key] is not None:
@@ -196,6 +199,20 @@ def save_whatsapp_settings(payload: dict) -> dict:
             row.value = val
     db.session.commit()
     return get_whatsapp_settings()
+
+
+def remember_telegram_chat_id(chat_id: str) -> None:
+    """Kullanıcı henüz manuel Chat ID girmediyse gelen sohbet ID'sini otomatik kaydeder."""
+    clean = str(chat_id or "").strip()
+    if not clean:
+        return
+    row = AppSetting.query.filter_by(key="tg_chat_id").first()
+    if not row:
+        db.session.add(AppSetting(key="tg_chat_id", value=clean))
+        db.session.commit()
+    elif not (row.value or "").strip():
+        row.value = clean
+        db.session.commit()
 
 
 def build_whatsapp_report(period: str = "weekly") -> str:
@@ -305,6 +322,9 @@ def process_whatsapp_message(
         return {"reply": "Boş mesaj alındı. Örn: 'Sabah 65 akşam 60 litre süt' yazabilirsiniz.", "intent": "empty", "data_changed": False}
 
     norm = _norm(raw)
+    # Telegram /komut@BotAdi formatını temizle (örn. /rapor@SuruBot -> rapor)
+    if norm.startswith("/"):
+        norm = re.sub(r"^/([a-z0-9_]+)(?:@[a-z0-9_]+)?", r"\1", norm).strip()
     session = _get_or_create_session(sender_key, group_name)
     _save_log(sender_key, group_name, "incoming", raw)
 
@@ -426,7 +446,7 @@ def _dispatch_new_message(session: WhatsAppSession, raw: str, norm: str) -> dict
     # Yardım mesajı
     return {
         "reply": (
-            "🤖 *Sürü Takip WhatsApp Asistanı*\n"
+            "🤖 *Sürü Takip Asistanı*\n"
             "Doğrudan gruba yazabilirsiniz:\n"
             "• *Süt:* `Sabah 68 akşam 62 litre süt` veya `Sarıkız 28 L süt`\n"
             "• *Doğum:* `Sarıkız doğum yaptı` (eksik bilgileri sorarım)\n"
@@ -500,17 +520,25 @@ def _handle_milk_message(session: WhatsAppSession, raw: str, norm: str, payload:
         }
 
     active_count = Animal.query.filter_by(status="Sağmal").count()
-    avg_cow = round(total / active_count, 2) if active_count > 0 else 0.0
     existing = MilkRecord.query.filter_by(
         record_date=today, record_scope="Sürü Tank Toplamı"
     ).first()
     if existing:
+        # Sabah ve akşam gün içinde ayrı mesajlarda gönderildiyse önceki sağımı koru
+        if morning_m and not evening_m:
+            evening = existing.evening_liters or 0.0
+            total = round(morning + evening, 2)
+        elif evening_m and not morning_m:
+            morning = existing.morning_liters or 0.0
+            total = round(morning + evening, 2)
+        avg_cow = round(total / active_count, 2) if active_count > 0 else 0.0
         existing.morning_liters = morning
         existing.evening_liters = evening
         existing.total_liters = total
         existing.active_milking_count = active_count
         existing.avg_per_animal = avg_cow
     else:
+        avg_cow = round(total / active_count, 2) if active_count > 0 else 0.0
         db.session.add(
             MilkRecord(
                 record_date=today,

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import html
 import os
+import re
 from datetime import date
 
 import requests as http_requests
@@ -13,6 +15,67 @@ from models import WhatsAppMessageLog, db
 from services.whatsapp_bot import build_whatsapp_report, get_whatsapp_settings
 
 _scheduler: BackgroundScheduler | None = None
+
+
+def format_telegram_html(text: str) -> str:
+    """WhatsApp *kalın* ve `kod` biçimlendirmesini güvenli Telegram HTML'ine dönüştürür."""
+    escaped = html.escape(text or "", quote=False)
+    escaped = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", escaped)
+    escaped = re.sub(r"\*([^*\n]+)\*", r"<b>\1</b>", escaped)
+    return escaped
+
+
+def send_telegram_message(chat_id: str | int, message_text: str) -> bool:
+    """Telegram Bot API üzerinden belirtilen sohbete veya gruba mesaj gönderir."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    clean_chat = str(chat_id or "").strip()
+    if not token or not clean_chat:
+        return False
+
+    api_url = f"https://api.telegram.org/bot{token}/sendMessage"
+    html_text = format_telegram_html(message_text)[:4000]
+    try:
+        resp = http_requests.post(
+            api_url,
+            json={"chat_id": clean_chat, "text": html_text, "parse_mode": "HTML"},
+            timeout=8,
+        )
+        if resp.status_code == 400:
+            # HTML ayrıştırma hatası olursa düz metin olarak tekrar dene
+            resp = http_requests.post(
+                api_url,
+                json={"chat_id": clean_chat, "text": (message_text or "")[:4000]},
+                timeout=8,
+            )
+        if not resp.ok:
+            print(f"[TG_SEND_ERROR] chat_id={clean_chat} status={resp.status_code} body={resp.text}", flush=True)
+        else:
+            print(f"[TG_SEND_OK] chat_id={clean_chat}", flush=True)
+        return resp.ok
+    except Exception as exc:
+        print(f"[TG_SEND_EXCEPTION] {exc}", flush=True)
+        return False
+
+
+def register_telegram_webhook(webhook_url: str, secret_token: str = "") -> dict:
+    """Telegram Bot API setWebhook çağrısı yaparak botu Render sunucusuna bağlar."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    if not token:
+        return {"ok": False, "description": "TELEGRAM_BOT_TOKEN ortam değişkeni tanımlı değil."}
+    payload: dict[str, str] = {"url": webhook_url}
+    if secret_token:
+        payload["secret_token"] = secret_token
+    try:
+        resp = http_requests.post(
+            f"https://api.telegram.org/bot{token}/setWebhook",
+            json=payload,
+            timeout=10,
+        )
+        data = resp.json()
+        print(f"[TG_SET_WEBHOOK] url={webhook_url} ok={data.get('ok')}", flush=True)
+        return data
+    except Exception as exc:
+        return {"ok": False, "description": str(exc)}
 
 
 def send_whatsapp_cloud_message(to_phone: str, message_text: str) -> bool:
@@ -66,11 +129,14 @@ def run_scheduled_whatsapp_report_job(ref_date: date | None = None) -> dict:
     period = "monthly" if should_send_monthly else "weekly"
     report_text = build_whatsapp_report(period)
     target_phone = settings.get("phone_number", "")
-    remote_ok = send_whatsapp_cloud_message(target_phone, report_text)
+    target_tg_chat = settings.get("telegram_chat_id", "") or os.environ.get("TELEGRAM_CHAT_ID", "")
+    wa_ok = send_whatsapp_cloud_message(target_phone, report_text)
+    tg_ok = send_telegram_message(target_tg_chat, report_text)
+    remote_ok = wa_ok or tg_ok
 
     db.session.add(
         WhatsAppMessageLog(
-            sender_key=target_phone or "group_default",
+            sender_key=(f"tg:{target_tg_chat}" if target_tg_chat else target_phone) or "group_default",
             group_name=settings.get("group_name", "Süt Takibi"),
             direction="outgoing",
             message_text=report_text,
@@ -79,7 +145,7 @@ def run_scheduled_whatsapp_report_job(ref_date: date | None = None) -> dict:
         )
     )
     db.session.commit()
-    return {"sent": True, "period": period, "remote_ok": remote_ok}
+    return {"sent": True, "period": period, "remote_ok": remote_ok, "wa_ok": wa_ok, "tg_ok": tg_ok}
 
 
 def init_whatsapp_scheduler(app: Flask) -> None:

@@ -182,7 +182,10 @@ const StaticWhatsAppBot = (() => {
     const raw = String(messageText || "").trim();
     if (!raw) return { reply: "Lütfen bir mesaj yazın.", intent: "empty", data_changed: false };
 
-    const n = norm(raw);
+    let n = norm(raw);
+    if (n.startsWith("/")) {
+      n = n.replace(/^\/([a-z0-9_]+)(?:@[a-z0-9_]+)?/i, "$1").trim();
+    }
     addLog(db, "incoming", raw);
 
     if (["iptal", "vazgec", "sifirla", "kapat"].includes(n)) {
@@ -337,9 +340,17 @@ const StaticWhatsAppBot = (() => {
     }
 
     const activeCount = db.animals.filter((a) => a.status === "Sağmal").length;
-    const avgCow = activeCount > 0 ? Number((total / activeCount).toFixed(2)) : 0;
     const existing = db.milk_records.find((r) => r.record_scope === "Sürü Tank Toplamı" && r.record_date === today);
+    let avgCow = activeCount > 0 ? Number((total / activeCount).toFixed(2)) : 0;
     if (existing) {
+      if (mMatch && !eMatch) {
+        evening = existing.evening_liters || 0;
+        total = Number((morning + evening).toFixed(2));
+      } else if (eMatch && !mMatch) {
+        morning = existing.morning_liters || 0;
+        total = Number((morning + evening).toFixed(2));
+      }
+      avgCow = activeCount > 0 ? Number((total / activeCount).toFixed(2)) : 0;
       existing.morning_liters = morning;
       existing.evening_liters = evening;
       existing.total_liters = total;
