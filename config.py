@@ -12,7 +12,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 def _resolve_database_uri() -> str:
     """Veritabanı URI'sini çözümler (SQLite veya PostgreSQL)."""
-    url = os.environ.get("DATABASE_URL", "")
+    url = os.environ.get("DATABASE_URL", "").strip().strip('"').strip("'")
     if url.startswith("postgres://"):
         # SQLAlchemy 2.x için postgres:// -> postgresql:// dönüşümü
         url = url.replace("postgres://", "postgresql://", 1)

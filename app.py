@@ -23,6 +23,13 @@ def create_app(config_object: type[Config] | dict | None = None) -> Flask:
     elif config_object is not None:
         app.config.from_object(config_object)
 
+    if str(app.config.get("SQLALCHEMY_DATABASE_URI", "")).startswith("postgresql"):
+        # Neon / bulut PostgreSQL uyku sonrası kopan bağlantıları otomatik yenile
+        opts = dict(app.config.get("SQLALCHEMY_ENGINE_OPTIONS") or {})
+        opts.setdefault("pool_pre_ping", True)
+        opts.setdefault("pool_recycle", 250)
+        app.config["SQLALCHEMY_ENGINE_OPTIONS"] = opts
+
     Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
 
     CORS(app)
