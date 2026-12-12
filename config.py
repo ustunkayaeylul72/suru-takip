@@ -5,19 +5,36 @@ Geliştirme ortamında varsayılan olarak SQLite kullanır; üretimde
 """
 
 import os
+import re
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 BASE_DIR = Path(__file__).resolve().parent
 
 
-def _resolve_database_uri() -> str:
-    """Veritabanı URI'sini çözümler (SQLite veya PostgreSQL)."""
-    url = os.environ.get("DATABASE_URL", "").strip().strip('"').strip("'")
-    if url.startswith("postgres://"):
-        # SQLAlchemy 2.x için postgres:// -> postgresql:// dönüşümü
-        url = url.replace("postgres://", "postgresql://", 1)
-    if url:
+def _resolve_database_uri(raw_env: str | None = None) -> str:
+    """Veritabanı URI'sini çözümler (SQLite veya Neon/bulut PostgreSQL uyumlu)."""
+    raw = (raw_env if raw_env is not None else os.environ.get("DATABASE_URL", "")).strip()
+    if raw:
+        # Kullanıcı yanlışlıkla "psql 'postgresql://...'" veya "DATABASE_URL=..." yapıştırdıysa ayıkla
+        m = re.search(r"(postgres(?:ql)?://[^\s'\"`]+)", raw, flags=re.I)
+        url = m.group(1) if m else raw.strip('"').strip("'").strip("`")
+        if url.lower().startswith("postgres://"):
+            url = "postgresql://" + url[len("postgres://") :]
+
+        # psycopg2-binary (libpq) Neon'un channel_binding parametresini desteklemez; sslmode korunarak temizlenir
+        if url.lower().startswith("postgresql"):
+            parts = urlsplit(url)
+            filtered_qs = [
+                (k, v)
+                for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                if k.lower() != "channel_binding"
+            ]
+            url = urlunsplit(
+                (parts.scheme, parts.netloc, parts.path, urlencode(filtered_qs), parts.fragment)
+            )
         return url
+
     db_path = BASE_DIR / "instance" / "suru_takibi.db"
     db_path.parent.mkdir(parents=True, exist_ok=True)
     return f"sqlite:///{db_path.as_posix()}"

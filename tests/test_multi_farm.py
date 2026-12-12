@@ -195,6 +195,20 @@ class MultiFarmIsolationTestCase(unittest.TestCase):
             sent_chat_ids = [c.args[0] for c in mock_tg_send.call_args_list]
             self.assertIn("999001", sent_chat_ids)
 
+    def test_neon_database_url_sanitization(self):
+        """Neon psql sarmalayıcısı ve channel_binding parametresi otomatik temizlenmeli."""
+        from config import _resolve_database_uri
+
+        u1 = _resolve_database_uri(
+            "psql 'postgresql://neondb_owner:secret@ep-cool.eu-central-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require'"
+        )
+        self.assertEqual(
+            u1,
+            "postgresql://neondb_owner:secret@ep-cool.eu-central-1.aws.neon.tech/neondb?sslmode=require",
+        )
+        u2 = _resolve_database_uri("postgres://u:p@host:5432/db?channel_binding=require&sslmode=require")
+        self.assertEqual(u2, "postgresql://u:p@host:5432/db?sslmode=require")
+
 
 if __name__ == "__main__":
     unittest.main()
