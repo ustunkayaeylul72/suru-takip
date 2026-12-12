@@ -7,8 +7,7 @@
   <title>Akıllı Sürü Takip ve Karar Destek Sistemi</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/css/app.css?v=13" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
+  <link rel="stylesheet" href="/static/css/app.css?v=14" />
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/matter-js@0.19.0/build/matter.min.js" defer></script>
 </head>
@@ -24,8 +23,6 @@
 
   <div id="fullscreenPastureDock">
     <span class="pasture-stage-pill" style="background:rgba(255,255,255,0.14);">Canlı Sürü Çayırı</span>
-    <button type="button" class="pasture-action-btn pasture-btn-hay" onclick="Pasture3D.dropHay()">🌾 Yem At</button>
-    <button type="button" class="pasture-action-btn pasture-btn-water" onclick="Pasture3D.refillWater()">💧 Su Ver</button>
     <button type="button" id="fullSlingshotBtn" class="pasture-action-btn pasture-btn-game">🎯 Sapanlı Sürü</button>
   </div>
 
@@ -34,15 +31,12 @@
       <img src="/static/icons/icon.svg" alt="Sürü Takip" />
       <div>
         <div class="topbar-title">Akıllı Sürü Takip</div>
-        <div class="topbar-sub">Karar Destek &amp; Dijital Ahır Asistanı</div>
+        <div class="topbar-sub">Dijital Ahır Asistanı</div>
       </div>
     </div>
     <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
       <button id="farmSwitchBtn" class="status-pill" type="button" style="border:none; color:#fff; cursor:pointer; background:rgba(255,255,255,0.22);">
-        🏡 Çiftlik: DEMO
-      </button>
-      <button id="togglePastureFullscreenBtn" class="status-pill" type="button" style="border:none; color:#fff; cursor:pointer;">
-        3D Çayır
+        🏡 DEMO
       </button>
       <span id="connectionStatus" class="status-pill">Çevrimiçi</span>
     </div>
@@ -66,15 +60,6 @@
               Tam Ekran
             </button>
           </div>
-        </div>
-        <div class="pasture-stage-bar">
-          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-            <button type="button" class="pasture-action-btn pasture-btn-hay" onclick="Pasture3D.dropHay()">🌾 Yem At</button>
-            <button type="button" class="pasture-action-btn pasture-btn-water" onclick="Pasture3D.refillWater()">💧 Su Ver</button>
-          </div>
-          <span class="pasture-stage-pill" id="pastureStatusMsgPill" style="background:rgba(15,118,110,0.86);">
-            Hayvana dokun: bilgi · Yavrular annesiyle
-          </span>
         </div>
       </div>
 
@@ -156,13 +141,6 @@
           <button class="pill" data-status="Besi">Besi</button>
         </div>
 
-        <div class="filter-pills" id="scoreFilterPills">
-          <button class="pill active" data-score="">Tüm Karneler</button>
-          <button class="pill" data-score="Kırmızı">Kırmızı</button>
-          <button class="pill" data-score="Sarı">Sarı</button>
-          <button class="pill" data-score="Yeşil">Yeşil</button>
-        </div>
-
         <div id="animalsGrid" class="animal-grid"></div>
       </div>
 
@@ -220,16 +198,16 @@
 
         <!-- 4 Sekme Başlıkları -->
         <div class="tabs">
-          <button class="tab-btn active" data-tab="genel">1. Genel</button>
-          <button class="tab-btn" data-tab="ureme">2. Üreme</button>
-          <button class="tab-btn" data-tab="sut">3. Süt</button>
-          <button class="tab-btn" data-tab="saglik">4. Sağlık</button>
+          <button class="tab-btn active" data-tab="genel">Genel</button>
+          <button class="tab-btn" data-tab="ureme">Üreme</button>
+          <button class="tab-btn" data-tab="sut">Süt</button>
+          <button class="tab-btn" data-tab="saglik">Sağlık</button>
         </div>
 
         <!-- Sekme 1: Genel Bilgi & Soy Kütüğü -->
         <div id="tab-genel" class="tab-panel active">
           <div class="card">
-            <div class="card-title">Leke Fotoğraflarını Güncelle (Otomatik &le;800px WebP)</div>
+            <div class="card-title">Fotoğraf Ekle / Güncelle</div>
             <div class="form-grid form-grid-2">
               <div>
                 <label class="field-label" for="uploadHeadPhoto">Baş / Alın Leke Fotoğrafı</label>
@@ -402,13 +380,6 @@
           </div>
 
           <div class="card">
-            <div class="card-title">Sürü Ortalamasıyla Karşılaştırma</div>
-            <div class="chart-box">
-              <canvas id="animalMilkChart"></canvas>
-            </div>
-          </div>
-
-          <div class="card">
             <div class="card-title">Ölçüm Geçmişi</div>
             <div id="profileMilkHistory"></div>
           </div>
@@ -417,7 +388,7 @@
         <!-- Sekme 4: Sağlık, Aşı & Görsel Takip -->
         <div id="tab-saglik" class="tab-panel">
           <div class="card">
-            <div class="card-title">Sağlık, İlaç / Aşı ve Lezyon Kaydı Ekle</div>
+            <div class="card-title">Sağlık, İlaç / Aşı Kaydı Ekle</div>
             <form id="addHealthForm" class="form-grid form-grid-2">
               <div>
                 <label class="field-label">Kayıt Türü</label>
@@ -440,7 +411,7 @@
                 <input class="input" type="number" min="0" name="withdrawal_days" value="0" />
               </div>
               <div style="grid-column: 1 / -1;">
-                <label class="field-label">Yara / Lezyon Fotoğrafı (Tarih Damgalı, &le;800px WebP)</label>
+                <label class="field-label">Fotoğraf (İsteğe Bağlı)</label>
                 <input class="input" type="file" id="lesionPhotoInput" accept="image/*" capture="environment" />
               </div>
               <div style="grid-column: 1 / -1;">
@@ -470,25 +441,22 @@
     <section id="view-milk-feed" class="view-section">
       <div class="card">
         <div class="card-title">Günlük Tank Sütü Girişi</div>
-        <form id="tankMilkForm" class="form-grid form-grid-2">
+        <form id="tankMilkForm" class="form-grid form-grid-3">
           <div>
             <label class="field-label">Tarih</label>
             <input class="input" type="date" name="record_date" id="tankMilkDate" required />
           </div>
           <div>
-            <label class="field-label">Aktif Sağmal Hayvan Sayısı</label>
-            <input class="input" type="number" min="1" name="active_milking_count" id="tankActiveCount" required />
-          </div>
-          <div>
-            <label class="field-label">Sabah Tank Sütü (Litre)</label>
+            <label class="field-label">Sabah (Litre)</label>
             <input class="input" type="number" step="0.5" min="0" name="morning_liters" id="tankMorning" value="0" required />
           </div>
           <div>
-            <label class="field-label">Akşam Tank Sütü (Litre)</label>
+            <label class="field-label">Akşam (Litre)</label>
             <input class="input" type="number" step="0.5" min="0" name="evening_liters" id="tankEvening" value="0" required />
           </div>
+          <input type="hidden" name="active_milking_count" id="tankActiveCount" value="1" />
           <div style="grid-column: 1 / -1; display:flex; justify-content:space-between; align-items:center; background:var(--surface-alt); padding:10px 14px; border-radius:10px;">
-            <span>Hesaplanan Toplam &amp; Ortalama:</span>
+            <span>Toplam Süt:</span>
             <strong id="tankLivePreview">0 L (0 L / hayvan)</strong>
           </div>
           <div style="grid-column: 1 / -1;">
@@ -500,10 +468,8 @@
       <div id="milkScreenAnomaly"></div>
 
       <div class="card">
-        <div class="card-title">Son 14 Günlük Hayvan Başı Ortalama Süt (Chart.js)</div>
-        <div class="chart-box">
-          <canvas id="tank14DayChart"></canvas>
-        </div>
+        <div class="card-title">Son Süt Kayıtları</div>
+        <div id="recentMilkRecordsList" style="font-size:0.9rem;"></div>
       </div>
 
       <div class="card">
@@ -621,58 +587,63 @@
         <div id="waChatMessages" class="wa-chat-body"></div>
 
         <div class="wa-quick-chips">
-          <button type="button" class="wa-chip" data-msg="Sabah 68 akşam 62 litre süt">🥛 Sabah 68 akşam 62 L süt</button>
+          <button type="button" class="wa-chip" data-msg="Sabah 60 akşam 55 litre süt">🥛 Sabah 60 akşam 55 L süt</button>
           <button type="button" class="wa-chip" data-msg="Sarıkız doğum yaptı">🐮 Sarıkız doğum yaptı</button>
-          <button type="button" class="wa-chip" data-msg="Fındık tohumlandı BOGA-HOL-902">💉 Fındık tohumlandı (Akrabalık testi)</button>
           <button type="button" class="wa-chip" data-msg="Yonca 500 kg geldi">🌾 Yonca 500 kg geldi</button>
-          <button type="button" class="wa-chip" data-msg="Papatya mastitis 5 gün arınma">🚫 Papatya mastitis 5 gün arınma</button>
           <button type="button" class="wa-chip" data-msg="Haftalık rapor">📊 Haftalık rapor</button>
         </div>
 
         <form id="waChatForm" class="wa-input-bar">
-          <input id="waMessageInput" class="input" placeholder="Gruba mesaj yazın (örn. Sabah 65 akşam 60 litre süt)..." autocomplete="off" />
+          <input id="waMessageInput" class="input" placeholder="Mesaj yazın (örn. Sabah 60 akşam 55 litre süt)..." autocomplete="off" />
           <button class="btn btn-success" type="submit" style="white-space:nowrap;">Gönder</button>
         </form>
       </div>
 
       <div class="card">
-        <div class="card-title">Telegram &amp; WhatsApp Bot Ayarları</div>
+        <div class="card-title">Otomatik Rapor &amp; Grup Ayarları</div>
         <form id="waSettingsForm" class="form-grid form-grid-2">
           <div>
             <label class="field-label">Grup Adı</label>
             <input class="input" id="waGroupNameInput" name="group_name" value="Süt Takibi" />
           </div>
           <div>
-            <label class="field-label">Rapor Sıklığı</label>
+            <label class="field-label">Otomatik Rapor Sıklığı</label>
             <select class="select" id="waFreqSelect" name="report_frequency">
               <option value="Haftalık">Haftalık</option>
               <option value="Aylık">Aylık</option>
               <option value="Kapalı">Kapalı (Manuel)</option>
             </select>
           </div>
-          <div>
-            <label class="field-label">Telegram Chat / Grup ID (Otomatik veya Manuel)</label>
-            <input class="input" id="tgChatIdInput" name="telegram_chat_id" placeholder="İlk mesajda otomatik dolar" />
-          </div>
-          <div>
-            <label class="field-label">WhatsApp Telefon (İlerideki API İçin)</label>
-            <input class="input" id="waPhoneInput" name="phone_number" placeholder="905xxxxxxxxx" />
-          </div>
           <input type="hidden" id="waTokenInput" name="verify_token" value="suru-takip-wp-token" />
           <div style="grid-column: 1 / -1;">
-            <button class="btn btn-primary btn-block" type="submit">Bot &amp; Rapor Ayarlarını Kaydet</button>
+            <button class="btn btn-primary btn-block" type="submit">Ayarları Kaydet</button>
           </div>
+
+          <details style="grid-column: 1 / -1; margin-top:4px; font-size:0.84rem; color:var(--muted);">
+            <summary style="cursor:pointer; font-weight:700; padding:6px 0;">⚙️ Gelişmiş Bağlantı Ayarları</summary>
+            <div class="form-grid form-grid-2" style="margin-top:8px;">
+              <div>
+                <label class="field-label">Telegram Chat / Grup ID</label>
+                <input class="input" id="tgChatIdInput" name="telegram_chat_id" placeholder="İlk mesajda otomatik dolar" />
+              </div>
+              <div>
+                <label class="field-label">WhatsApp Telefon (Opsiyonel)</label>
+                <input class="input" id="waPhoneInput" name="phone_number" placeholder="905xxxxxxxxx" />
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+              <button id="tgBindWebhookBtn" class="btn btn-outline btn-sm" type="button">✈️ Telegram Webhook Bağla</button>
+              <a id="waOpenRealAppBtn" class="btn btn-outline btn-sm" target="_blank" rel="noopener">📱 WhatsApp Paylaş</a>
+            </div>
+            <div id="tgConnectionBox" style="margin-top:10px; padding:10px 12px; border-radius:10px; background:var(--surface-alt); font-size:0.8rem;">
+              <strong>Telegram Durumu:</strong> Kontrol ediliyor...
+            </div>
+          </details>
         </form>
 
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
           <button id="waSendWeeklyBtn" class="btn btn-outline btn-sm" style="flex:1;" type="button">📊 Haftalık Rapor At</button>
           <button id="waSendMonthlyBtn" class="btn btn-outline btn-sm" style="flex:1;" type="button">📅 Aylık Rapor At</button>
-          <button id="tgBindWebhookBtn" class="btn btn-primary btn-sm" style="flex:1;" type="button">✈️ Telegram Webhook Bağla</button>
-          <a id="waOpenRealAppBtn" class="btn btn-success btn-sm" style="flex:1;" target="_blank" rel="noopener">📱 WhatsApp Paylaş</a>
-        </div>
-
-        <div id="tgConnectionBox" style="margin-top:12px; padding:10px 12px; border-radius:10px; background:var(--surface-alt); font-size:0.8rem; color:var(--muted);">
-          <strong>Telegram Bot Webhook Durumu:</strong> Kontrol ediliyor...
         </div>
       </div>
     </section>
@@ -921,16 +892,15 @@
     </div>
   </div>
 
-  <script src="/static/js/whatsapp_bot_static.js?v=13"></script>
-  <script src="/static/js/demo_backend.js?v=13"></script>
-  <script src="/static/js/pasture_3d.js?v=13"></script>
-  <script src="/static/js/slingshot_audio.js?v=13"></script>
-  <script src="/static/js/slingshot_levels.js?v=13"></script>
-  <script src="/static/js/slingshot_game.js?v=13"></script>
-  <script src="/static/js/api.js?v=13"></script>
-  <script src="/static/js/image_utils.js?v=13"></script>
-  <script src="/static/js/qr_scanner.js?v=13"></script>
-  <script src="/static/js/charts.js?v=13"></script>
-  <script src="/static/js/app.js?v=13"></script>
+  <script src="/static/js/whatsapp_bot_static.js?v=14"></script>
+  <script src="/static/js/demo_backend.js?v=14"></script>
+  <script src="/static/js/pasture_3d.js?v=14"></script>
+  <script src="/static/js/slingshot_audio.js?v=14"></script>
+  <script src="/static/js/slingshot_levels.js?v=14"></script>
+  <script src="/static/js/slingshot_game.js?v=14"></script>
+  <script src="/static/js/api.js?v=14"></script>
+  <script src="/static/js/image_utils.js?v=14"></script>
+  <script src="/static/js/qr_scanner.js?v=14"></script>
+  <script src="/static/js/app.js?v=14"></script>
 </body>
 </html>

@@ -539,11 +539,6 @@ async function renderAnimalProfile(animal) {
 
   // Sekme 3: Süt & Verim
   const indivMilk = animal.milk_records || [];
-  MilkCharts.renderAnimalMilkComparisonChart(
-    document.getElementById("animalMilkChart"),
-    indivMilk,
-    animal.herd_avg_milk || 0
-  );
   document.getElementById("profileMilkHistory").innerHTML = indivMilk.length
     ? indivMilk
         .map(
@@ -560,7 +555,9 @@ async function renderAnimalProfile(animal) {
   const healthList = animal.health_records || [];
   const lesions = healthList.filter((h) => h.lesion_photo_path);
   const galleryEl = document.getElementById("lesionGallery");
+  const galleryCard = galleryEl?.closest(".card");
   if (lesions.length) {
+    if (galleryCard) galleryCard.style.display = "block";
     const items = await Promise.all(
       lesions.map(async (h) => {
         const src = await ImageUtils.getPhotoSrc(h.lesion_photo_path);
@@ -576,8 +573,8 @@ async function renderAnimalProfile(animal) {
       })
     );
     galleryEl.innerHTML = items.join("");
-  } else {
-    galleryEl.innerHTML = `<p style="color:var(--muted); grid-column:1/-1;">Henüz tarih damgalı lezyon fotoğrafı eklenmemiş.</p>`;
+  } else if (galleryCard) {
+    galleryCard.style.display = "none";
   }
 
   document.getElementById("profileHealthHistory").innerHTML = healthList.length
@@ -629,7 +626,7 @@ async function loadMilkAndFeedScreen() {
     ]);
 
     const activeCountInput = document.getElementById("tankActiveCount");
-    if (!activeCountInput.value) {
+    if (activeCountInput) {
       activeCountInput.value = dash.summary_cards.active_milking || 1;
     }
     updateTankLivePreview();
@@ -640,16 +637,37 @@ async function loadMilkAndFeedScreen() {
         ? `<div class="alert-banner alert-orange"><strong>SESSİZ KAYIP ANOMALİSİ:</strong> ${escapeHtml(milkData.anomaly.message)}</div>`
         : "";
 
-    MilkCharts.renderTank14DayChart(
-      document.getElementById("tank14DayChart"),
-      milkData.records || []
-    );
-
+    renderRecentMilkList(milkData.records || []);
     renderProfitability(feedData.profitability);
     renderFeedsList(feedData.feeds || []);
   } catch (err) {
     showToast(err.message || "Süt ve yem verileri alınamadı.", true);
   }
+}
+
+function renderRecentMilkList(records) {
+  const el = document.getElementById("recentMilkRecordsList");
+  if (!el) return;
+  const recent = [...records].reverse().slice(0, 5);
+  if (!recent.length) {
+    el.innerHTML = `<p style="color:var(--muted); margin:0;">Henüz süt kaydı girilmedi.</p>`;
+    return;
+  }
+  el.innerHTML = recent
+    .map(
+      (r) => `
+      <div class="task-item" style="padding:8px 10px;">
+        <div>
+          <strong>${escapeHtml(r.record_date)}</strong>
+          <span style="color:var(--muted); font-size:0.84rem;"> · Sabah ${r.morning_liters} L + Akşam ${r.evening_liters} L</span>
+        </div>
+        <div style="text-align:right;">
+          <strong>${r.total_liters} L</strong>
+          <div style="font-size:0.76rem; color:var(--muted);">${r.avg_per_animal} L / inek</div>
+        </div>
+      </div>`
+    )
+    .join("");
 }
 
 function updateTankLivePreview() {
@@ -1078,7 +1096,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Tank sütü canlı hesap ve kaydetme
   ["tankMorning", "tankEvening", "tankActiveCount"].forEach((id) => {
-    document.getElementById(id).addEventListener("input", updateTankLivePreview);
+    document.getElementById(id)?.addEventListener("input", updateTankLivePreview);
   });
   document.getElementById("tankMilkForm").addEventListener("submit", async (e) => {
     e.preventDefault();
