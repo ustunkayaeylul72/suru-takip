@@ -5,6 +5,7 @@ from datetime import date
 from flask import Blueprint, jsonify, request
 
 from models import Animal, ReproductionEvent, db
+from services.farm_service import resolve_request_farm
 from services.media_service import parse_iso_date
 from services.rules_engine import (
     check_inbreeding_risk,
@@ -19,11 +20,12 @@ reproduction_bp = Blueprint("reproduction", __name__)
 @reproduction_bp.route("/api/reproduction/check-inbreeding", methods=["POST"])
 def api_check_inbreeding():
     """Seçilen boğa/tohum kodu için canlı akrabalık kontrolü yapar."""
+    farm = resolve_request_farm()
     data = request.get_json(silent=True) or {}
     animal_id = data.get("animal_id")
     bull_code = data.get("bull_code", "")
     animal = db.session.get(Animal, animal_id) if animal_id else None
-    if not animal:
+    if not animal or (farm and animal.farm_id != farm.id):
         return jsonify({"error": "Hayvan bulunamadı."}), 404
     return jsonify(check_inbreeding_risk(animal, bull_code))
 
@@ -31,13 +33,14 @@ def api_check_inbreeding():
 @reproduction_bp.route("/api/reproduction", methods=["POST"])
 def create_reproduction_event():
     """Üreme kaydı ekler ve otomatik biyolojik görev zincirini tetikler."""
+    farm = resolve_request_farm()
     data = request.get_json(silent=True) or {}
     animal_id = data.get("animal_id")
     event_type = (data.get("event_type") or "").strip()
     event_date = parse_iso_date(data.get("event_date"), default=date.today())
 
     animal = db.session.get(Animal, animal_id) if animal_id else None
-    if not animal:
+    if not animal or (farm and animal.farm_id != farm.id):
         return jsonify({"error": "Hayvan bulunamadı."}), 404
     if not event_type:
         return jsonify({"error": "Olay türü zorunludur."}), 400
@@ -105,7 +108,7 @@ def create_reproduction_event():
     calf_data = data.get("calf")
     if event_type == "Doğum" and isinstance(calf_data, dict) and calf_data.get("ear_tag"):
         calf_tag = calf_data["ear_tag"].strip().upper()
-        if Animal.query.filter_by(ear_tag=calf_tag).first():
+        if Animal.query.filter_by(farm_id=animal.farm_id, ear_tag=calf_tag).first():
             db.session.rollback()
             return jsonify({"error": f"Buzağı küpe numarası ({calf_tag}) zaten kayıtlı."}), 409
         calf_obj, calf_tasks = create_calf_and_task_chain(
@@ -140,16 +143,17 @@ def create_reproduction_event():
 @reproduction_bp.route("/api/reproduction/calving-calf", methods=["POST"])
 def create_calf_from_mother():
     """Doğum sonrası tek tuşla buzağı kartı ve 4 aşamalı buzağı görev zinciri açar."""
+    farm = resolve_request_farm()
     data = request.get_json(silent=True) or {}
     mother_id = data.get("mother_id")
     mother = db.session.get(Animal, mother_id) if mother_id else None
-    if not mother:
+    if not mother or (farm and mother.farm_id != farm.id):
         return jsonify({"error": "Anne hayvan bulunamadı."}), 404
 
     calf_tag = (data.get("ear_tag") or "").strip().upper()
     if not calf_tag:
         return jsonify({"error": "Buzağı küpe numarası zorunludur."}), 400
-    if Animal.query.filter_by(ear_tag=calf_tag).first():
+    if Animal.query.filter_by(farm_id=mother.farm_id, ear_tag=calf_tag).first():
         return jsonify({"error": f"{calf_tag} küpe numarası zaten kayıtlı."}), 409
 
     birth_date = parse_iso_date(data.get("birth_date"), default=date.today())
@@ -177,8 +181,9 @@ def create_calf_from_mother():
 @reproduction_bp.route("/api/reproduction/<int:event_id>", methods=["DELETE"])
 def delete_reproduction_event(event_id: int):
     """Üreme kaydını siler ve hayvan puanını günceller."""
+    farm = resolve_request_farm()
     event = db.session.get(ReproductionEvent, event_id)
-    if not event:
+    if not event or (farm and event.animal and event.animal.farm_id != farm.id):
         return jsonify({"error": "Üreme kaydı bulunamadı."}), 404
     animal = event.animal
     db.session.delete(event)

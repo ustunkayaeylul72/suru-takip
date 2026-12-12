@@ -26,6 +26,7 @@ from models import (
     WhatsAppSession,
     db,
 )
+from services.farm_service import resolve_farm_id
 from services.rules_engine import (
     calculate_feed_profitability_summary,
     check_inbreeding_risk,
@@ -46,29 +47,31 @@ def _norm(text: str) -> str:
     return (text or "").translate(_TR_MAP).lower().strip()
 
 
-def _find_animal_in_text(text: str) -> Animal | None:
+def _find_animal_in_text(text: str, farm_id: int | None = None) -> Animal | None:
     """Metin içindeki küpe numarasını (tam veya son 4 hane) ya da hayvan adını bulur."""
+    fid = resolve_farm_id(farm_id)
     raw = text or ""
     upper = raw.upper()
+    farm_animals = Animal.query.filter_by(farm_id=fid).all()
 
     # 1. Tam küpe kalıbı (TR-35-001421 vb.)
     m = re.search(r"\bTR[- ]?\d{2}[- ]?\d{4,8}\b", upper)
     if m:
         digits = re.sub(r"[^0-9]", "", m.group(0))
-        for a in Animal.query.all():
+        for a in farm_animals:
             if re.sub(r"[^0-9]", "", a.ear_tag).endswith(digits):
                 return a
 
     # 2. Son 4 hane (örn. 1421)
     for num in re.findall(r"\b(\d{4,6})\b", raw):
-        for a in Animal.query.all():
+        for a in farm_animals:
             if a.ear_tag.endswith(num):
                 return a
 
     # 3. Hayvan adı eşleşmesi (Sarıkız / sarikiz vb.)
     norm_text = _norm(raw)
     animals = sorted(
-        Animal.query.all(),
+        farm_animals,
         key=lambda x: len(x.name or ""),
         reverse=True,
     )
@@ -105,14 +108,14 @@ def _extract_bull_code(text: str) -> str | None:
 
 
 def _generate_temp_calf_tag(mother: Animal, calf_name: str = "") -> str:
-    """Yeni doğan buzağının küpesi henüz yoksa benzersiz geçici kod üretir."""
+    """Yeni doğan buzağının küpesi henüz yoksa çiftlik içinde benzersiz geçici kod üretir."""
     mother_suffix = re.sub(r"[^0-9A-Z]", "", mother.ear_tag.upper())[-4:] or "000"
     clean_name = re.sub(r"[^A-Z0-9]", "", _norm(calf_name).upper())[:6]
     idx = 1
     while True:
         prefix = f"YAVRU-{mother_suffix}"
         candidate = f"{prefix}-{clean_name or idx}" if idx == 1 and clean_name else f"{prefix}-{idx}"
-        if not Animal.query.filter_by(ear_tag=candidate).first():
+        if not Animal.query.filter_by(farm_id=mother.farm_id, ear_tag=candidate).first():
             return candidate
         idx += 1
 
@@ -150,19 +153,25 @@ def _extract_calf_name_from_reply(text: str, mother: Animal) -> str:
     return ""
 
 
-def get_whatsapp_settings() -> dict:
-    """WhatsApp grup ve otomatik rapor ayarlarını döndürür."""
+def get_whatsapp_settings(farm_id: int | None = None) -> dict:
+    """Çiftliğe ait bot grup ve otomatik rapor ayarlarını döndürür."""
+    fid = resolve_farm_id(farm_id)
     defaults = {
         "wa_group_name": "Süt Takibi",
         "wa_report_frequency": "Haftalık",
         "wa_phone_number": os.environ.get("WA_DEFAULT_PHONE", ""),
         "wa_verify_token": os.environ.get("WA_VERIFY_TOKEN", "suru-takip-wp-token"),
         "wa_auto_report_enabled": "true",
-        "tg_chat_id": os.environ.get("TELEGRAM_CHAT_ID", ""),
+        "tg_chat_id": "",
     }
-    rows = AppSetting.query.filter(AppSetting.key.in_(list(defaults.keys()))).all()
+    rows = AppSetting.query.filter(
+        AppSetting.farm_id == fid,
+        AppSetting.key.in_(list(defaults.keys())),
+    ).all()
     for row in rows:
         defaults[row.key] = row.value
+    if not defaults["tg_chat_id"] and fid == 1:
+        defaults["tg_chat_id"] = os.environ.get("TELEGRAM_CHAT_ID", "")
     return {
         "group_name": defaults["wa_group_name"],
         "report_frequency": defaults["wa_report_frequency"],
@@ -173,8 +182,9 @@ def get_whatsapp_settings() -> dict:
     }
 
 
-def save_whatsapp_settings(payload: dict) -> dict:
-    """WhatsApp/Telegram grup ve otomatik rapor ayarlarını kaydeder."""
+def save_whatsapp_settings(payload: dict, farm_id: int | None = None) -> dict:
+    """Çiftliğe ait bot grup ve otomatik rapor ayarlarını kaydeder."""
+    fid = resolve_farm_id(farm_id)
     mapping = {
         "group_name": "wa_group_name",
         "report_frequency": "wa_report_frequency",
@@ -185,50 +195,53 @@ def save_whatsapp_settings(payload: dict) -> dict:
     for req_key, db_key in mapping.items():
         if req_key in payload and payload[req_key] is not None:
             val = str(payload[req_key]).strip()
-            row = AppSetting.query.filter_by(key=db_key).first()
+            row = AppSetting.query.filter_by(farm_id=fid, key=db_key).first()
             if not row:
-                db.session.add(AppSetting(key=db_key, value=val))
+                db.session.add(AppSetting(farm_id=fid, key=db_key, value=val))
             else:
                 row.value = val
     if "auto_report_enabled" in payload:
         val = "true" if payload["auto_report_enabled"] else "false"
-        row = AppSetting.query.filter_by(key="wa_auto_report_enabled").first()
+        row = AppSetting.query.filter_by(farm_id=fid, key="wa_auto_report_enabled").first()
         if not row:
-            db.session.add(AppSetting(key="wa_auto_report_enabled", value=val))
+            db.session.add(AppSetting(farm_id=fid, key="wa_auto_report_enabled", value=val))
         else:
             row.value = val
     db.session.commit()
-    return get_whatsapp_settings()
+    return get_whatsapp_settings(farm_id=fid)
 
 
-def remember_telegram_chat_id(chat_id: str) -> None:
-    """Kullanıcı henüz manuel Chat ID girmediyse gelen sohbet ID'sini otomatik kaydeder."""
+def remember_telegram_chat_id(chat_id: str, farm_id: int | None = None) -> None:
+    """Kullanıcı henüz manuel Chat ID girmediyse çiftliğin aktif sohbet ID'sini kaydeder."""
+    fid = resolve_farm_id(farm_id)
     clean = str(chat_id or "").strip()
     if not clean:
         return
-    row = AppSetting.query.filter_by(key="tg_chat_id").first()
+    row = AppSetting.query.filter_by(farm_id=fid, key="tg_chat_id").first()
     if not row:
-        db.session.add(AppSetting(key="tg_chat_id", value=clean))
+        db.session.add(AppSetting(farm_id=fid, key="tg_chat_id", value=clean))
         db.session.commit()
     elif not (row.value or "").strip():
         row.value = clean
         db.session.commit()
 
 
-def build_whatsapp_report(period: str = "weekly") -> str:
-    """Haftalık veya aylık sürü/süt/yem/sağlık WhatsApp özet raporu üretir."""
+def build_whatsapp_report(period: str = "weekly", farm_id: int | None = None) -> str:
+    """Haftalık veya aylık çiftlik süt/yem/sağlık özet raporu üretir."""
+    fid = resolve_farm_id(farm_id)
     today = date.today()
     days = 30 if period == "monthly" else 7
     title = "AYLIK SÜRÜ RAPORU (Son 30 Gün)" if period == "monthly" else "HAFTALIK SÜRÜ RAPORU (Son 7 Gün)"
     cutoff = today - timedelta(days=days)
 
-    total_animals = Animal.query.count()
-    milking = Animal.query.filter_by(status="Sağmal").count()
-    calves = Animal.query.filter_by(status="Buzağı").count()
-    pregnant = count_pregnant_animals()
+    total_animals = Animal.query.filter_by(farm_id=fid).count()
+    milking = Animal.query.filter_by(farm_id=fid, status="Sağmal").count()
+    calves = Animal.query.filter_by(farm_id=fid, status="Buzağı").count()
+    pregnant = count_pregnant_animals(farm_id=fid)
 
     tank_records = (
         MilkRecord.query.filter(
+            MilkRecord.farm_id == fid,
             MilkRecord.record_scope == "Sürü Tank Toplamı",
             MilkRecord.record_date >= cutoff,
         )
@@ -243,10 +256,12 @@ def build_whatsapp_report(period: str = "weekly") -> str:
         else 0.0
     )
 
-    prof = calculate_feed_profitability_summary()
-    withdrawals = get_all_active_withdrawals(ref_date=today)
+    prof = calculate_feed_profitability_summary(farm_id=fid)
+    withdrawals = get_all_active_withdrawals(ref_date=today, farm_id=fid)
     open_tasks = (
-        AutomatedTask.query.filter(
+        AutomatedTask.query.join(Animal)
+        .filter(
+            Animal.farm_id == fid,
             AutomatedTask.is_completed.is_(False),
             AutomatedTask.due_date <= today + timedelta(days=3),
         )
@@ -281,9 +296,10 @@ def build_whatsapp_report(period: str = "weekly") -> str:
     return "\n".join(lines)
 
 
-def _save_log(sender_key: str, group_name: str, direction: str, text: str, intent: str = "", summary: str = "") -> None:
+def _save_log(farm_id: int, sender_key: str, group_name: str, direction: str, text: str, intent: str = "", summary: str = "") -> None:
     db.session.add(
         WhatsAppMessageLog(
+            farm_id=farm_id,
             sender_key=sender_key,
             group_name=group_name,
             direction=direction,
@@ -300,10 +316,10 @@ def _clear_session(session: WhatsAppSession) -> None:
     session.pending_payload_json = None
 
 
-def _get_or_create_session(sender_key: str, group_name: str) -> WhatsAppSession:
-    session = WhatsAppSession.query.filter_by(sender_key=sender_key).first()
+def _get_or_create_session(farm_id: int, sender_key: str, group_name: str) -> WhatsAppSession:
+    session = WhatsAppSession.query.filter_by(farm_id=farm_id, sender_key=sender_key).first()
     if not session:
-        session = WhatsAppSession(sender_key=sender_key, group_name=group_name)
+        session = WhatsAppSession(farm_id=farm_id, sender_key=sender_key, group_name=group_name)
         db.session.add(session)
         db.session.flush()
     else:
@@ -315,8 +331,10 @@ def process_whatsapp_message(
     message_text: str,
     sender_key: str = "group_default",
     group_name: str = "Süt Takibi",
+    farm_id: int | None = None,
 ) -> dict:
-    """Gelen WhatsApp mesajını ayrıştırır, veritabanını günceller ve yanıt üretir."""
+    """Gelen mesajı ayrıştırır, ilgili çiftliğin veritabanını günceller ve yanıt üretir."""
+    fid = resolve_farm_id(farm_id)
     raw = (message_text or "").strip()
     if not raw:
         return {"reply": "Boş mesaj alındı. Örn: 'Sabah 65 akşam 60 litre süt' yazabilirsiniz.", "intent": "empty", "data_changed": False}
@@ -325,27 +343,27 @@ def process_whatsapp_message(
     # Telegram /komut@BotAdi formatını temizle (örn. /rapor@SuruBot -> rapor)
     if norm.startswith("/"):
         norm = re.sub(r"^/([a-z0-9_]+)(?:@[a-z0-9_]+)?", r"\1", norm).strip()
-    session = _get_or_create_session(sender_key, group_name)
-    _save_log(sender_key, group_name, "incoming", raw)
+    session = _get_or_create_session(fid, sender_key, group_name)
+    _save_log(fid, sender_key, group_name, "incoming", raw)
 
     # İptal komutu
     if norm in ("iptal", "vazgec", "sifirla", "kapat"):
         _clear_session(session)
         reply = "Bekleyen işlem iptal edildi. Yeni bir kayıt veya rapor isteği yazabilirsiniz."
-        _save_log(sender_key, group_name, "outgoing", reply, "cancelled")
+        _save_log(fid, sender_key, group_name, "outgoing", reply, "cancelled")
         db.session.commit()
         return {"reply": reply, "intent": "cancelled", "data_changed": False}
 
     # 1. Bekleyen çok turlu oturum varsa öncelikle onu tamamla
     if session.pending_intent:
         res = _continue_pending_session(session, raw, norm)
-        _save_log(sender_key, group_name, "outgoing", res["reply"], res["intent"], res.get("action_summary", ""))
+        _save_log(fid, sender_key, group_name, "outgoing", res["reply"], res["intent"], res.get("action_summary", ""))
         db.session.commit()
         return res
 
     # 2. Yeni mesaj niyetini algıla
     res = _dispatch_new_message(session, raw, norm)
-    _save_log(sender_key, group_name, "outgoing", res["reply"], res["intent"], res.get("action_summary", ""))
+    _save_log(fid, sender_key, group_name, "outgoing", res["reply"], res["intent"], res.get("action_summary", ""))
     db.session.commit()
     return res
 
@@ -358,7 +376,7 @@ def _continue_pending_session(session: WhatsAppSession, raw: str, norm: str) -> 
         return _handle_milk_message(session, raw, norm, payload)
 
     if intent == "calving_mother":
-        mother = _find_animal_in_text(raw)
+        mother = _find_animal_in_text(raw, farm_id=session.farm_id)
         if not mother:
             return {
                 "reply": "Bu isimde veya küpede bir anne hayvan bulamadım. Lütfen annenin adını (örn. Sarıkız) ya da küpesinin son 4 hanesini (örn. 1421) yazın.",
@@ -371,14 +389,14 @@ def _continue_pending_session(session: WhatsAppSession, raw: str, norm: str) -> 
 
     if intent == "calving_calf":
         mother = db.session.get(Animal, payload.get("mother_id"))
-        if not mother:
+        if not mother or mother.farm_id != session.farm_id:
             _clear_session(session)
             return {"reply": "Anne kaydı bulunamadı, lütfen baştan yazın.", "intent": "error", "data_changed": False}
         return _finalize_or_ask_calf(session, mother, raw, norm, payload)
 
     if intent == "insemination_bull":
         animal = db.session.get(Animal, payload.get("animal_id"))
-        if not animal:
+        if not animal or animal.farm_id != session.farm_id:
             _clear_session(session)
             return {"reply": "Hayvan bulunamadı.", "intent": "error", "data_changed": False}
         bull = _extract_bull_code(raw) or re.sub(r"[^A-Z0-9_-]", "", raw.strip().upper())[:20]
@@ -393,7 +411,7 @@ def _continue_pending_session(session: WhatsAppSession, raw: str, norm: str) -> 
 
     if intent == "insemination_confirm":
         animal = db.session.get(Animal, payload.get("animal_id"))
-        if not animal:
+        if not animal or animal.farm_id != session.farm_id:
             _clear_session(session)
             return {"reply": "Hayvan bulunamadı.", "intent": "error", "data_changed": False}
         if norm in ("onay", "evet", "kaydet", "tamam"):
@@ -405,6 +423,9 @@ def _continue_pending_session(session: WhatsAppSession, raw: str, norm: str) -> 
     if intent == "feed_select":
         return _handle_feed_message(session, raw, norm, payload)
 
+    if intent == "add_animal_details":
+        return _handle_add_animal_message(session, raw, norm, payload)
+
     _clear_session(session)
     return {"reply": "Oturum sıfırlandı. Mesajınızı yeniden yazabilirsiniz.", "intent": "reset", "data_changed": False}
 
@@ -415,13 +436,29 @@ def _dispatch_new_message(session: WhatsAppSession, raw: str, norm: str) -> dict
         k in norm for k in ("dogum", "dogurdu", "tohum", "sut", "yonca", "silaj", "yem")
     ):
         period = "monthly" if "aylik" in norm else "weekly"
-        report = build_whatsapp_report(period)
+        report = build_whatsapp_report(period, farm_id=session.farm_id)
         return {
             "reply": report,
             "intent": f"report_{period}",
             "action_summary": f"{'Aylık' if period == 'monthly' else 'Haftalık'} rapor oluşturuldu",
             "data_changed": False,
         }
+
+    # Yeni hayvan kartı ekleme (sıfırdan başlayan çiftlikler için)
+    if any(
+        k in norm
+        for k in (
+            "inek ekle",
+            "hayvan ekle",
+            "yeni inek",
+            "yeni hayvan",
+            "duve ekle",
+            "yeni duve",
+            "besi ekle",
+            "buzagi ekle",
+        )
+    ):
+        return _handle_add_animal_message(session, raw, norm)
 
     # Doğum & Buzağı
     if any(k in norm for k in ("dogum", "dogurdu", "buzagi oldu", "yavru dog")):
@@ -447,7 +484,8 @@ def _dispatch_new_message(session: WhatsAppSession, raw: str, norm: str) -> dict
     return {
         "reply": (
             "🤖 *Sürü Takip Asistanı*\n"
-            "Doğrudan gruba yazabilirsiniz:\n"
+            "Doğrudan buraya yazabilirsiniz:\n"
+            "• *Hayvan Ekle:* `Yeni inek Sarıkız TR-35-001421 Holstein`\n"
             "• *Süt:* `Sabah 68 akşam 62 litre süt` veya `Sarıkız 28 L süt`\n"
             "• *Doğum:* `Sarıkız doğum yaptı` (eksik bilgileri sorarım)\n"
             "• *Üreme:* `Fındık tohumlandı BOGA-HOL-950` veya `Papatya kuruya çıktı`\n"
@@ -460,9 +498,120 @@ def _dispatch_new_message(session: WhatsAppSession, raw: str, norm: str) -> dict
     }
 
 
+def _handle_add_animal_message(
+    session: WhatsAppSession, raw: str, norm: str, payload: dict | None = None
+) -> dict:
+    """Doğrudan mesajla yeni hayvan (inek/düve/besi/buzağı) kartı açar."""
+    ear_tag = _extract_ear_tag(raw)
+    if not ear_tag:
+        m_digits = re.search(r"\b(\d{4,8})\b", raw)
+        if m_digits:
+            ear_tag = f"TR-{m_digits.group(1)}"
+
+    breed = "Holstein"
+    for b_kw, b_val in (
+        ("simental", "Simental"),
+        ("simmental", "Simental"),
+        ("montofon", "Montofon"),
+        ("jersey", "Jersey"),
+        ("yerli", "Yerli Kara"),
+        ("holstein", "Holstein"),
+    ):
+        if b_kw in norm:
+            breed = b_val
+            break
+
+    status = "Sağmal"
+    for s_kw, s_val in (
+        ("duve", "Düve"),
+        ("gebe", "Gebe"),
+        ("kuru", "Kuru"),
+        ("buzagi", "Buzağı"),
+        ("besi", "Besi"),
+        ("sagmal", "Sağmal"),
+    ):
+        if s_kw in norm:
+            status = s_val
+            break
+
+    gender = "Erkek" if ("erkek" in norm or "tosun" in norm or "boga" in norm) else "Dişi"
+
+    skip_words = {
+        "yeni", "inek", "hayvan", "ekle", "duve", "buzagi", "besi", "sagmal", "gebe", "kuru",
+        "holstein", "simental", "simmental", "montofon", "jersey", "yerli", "kara",
+        "disi", "erkek", "tosun", "boga", "kupe", "adi", "isim", "ismi", "irk", "irki",
+    }
+    cleaned = re.sub(r"\bTR[- ]?\d{2}[- ]?\d{4,8}\b", " ", raw, flags=re.I)
+    cleaned = re.sub(r"[,.;:!?\-/()]+", " ", cleaned)
+    name_tokens = [
+        tok.strip()
+        for tok in cleaned.split()
+        if len(_norm(tok)) >= 2 and not _norm(tok).isdigit() and _norm(tok) not in skip_words
+    ]
+    animal_name = " ".join(name_tokens[:2]).title() if name_tokens else ""
+
+    if not ear_tag and not animal_name:
+        session.pending_intent = "add_animal_details"
+        session.missing_field = "ear_tag_and_name"
+        session.pending_payload_json = json.dumps({})
+        return {
+            "reply": (
+                "🐄 Yeni hayvanın küpe numarasını ve adını yazın.\n"
+                "_(Örn: `TR-35-001421 Sarıkız Holstein Sağmal` veya `Pamuk 1425 Simental`)_"
+            ),
+            "intent": "add_animal_details",
+            "awaiting_reply": True,
+            "data_changed": False,
+        }
+
+    _clear_session(session)
+    if not ear_tag:
+        clean_code = re.sub(r"[^A-Z0-9]", "", _norm(animal_name).upper())[:6] or "HAYVAN"
+        idx = 1
+        while True:
+            cand = f"KOD-{clean_code}-{idx}"
+            if not Animal.query.filter_by(farm_id=session.farm_id, ear_tag=cand).first():
+                ear_tag = cand
+                break
+            idx += 1
+
+    if Animal.query.filter_by(farm_id=session.farm_id, ear_tag=ear_tag).first():
+        return {
+            "reply": f"⚠️ `{ear_tag}` küpe numarası bu çiftlikte zaten kayıtlı.",
+            "intent": "add_animal_duplicate",
+            "data_changed": False,
+        }
+
+    age_days = 45 if status == "Buzağı" else (500 if status == "Düve" else 1200)
+    animal = Animal(
+        farm_id=session.farm_id,
+        ear_tag=ear_tag,
+        name=animal_name or None,
+        breed=breed,
+        gender=gender,
+        birth_date=date.today() - timedelta(days=age_days),
+        status=status,
+        qr_code_data=f"SURUTAKIP:ANIMAL:{ear_tag}",
+        score_status="Yeşil",
+    )
+    db.session.add(animal)
+    db.session.flush()
+    return {
+        "reply": (
+            f"✅ *Yeni Hayvan Eklendi!*\n"
+            f"• Küpe: `{animal.ear_tag}` · Ad: *{animal.name or '-'}*\n"
+            f"• Irk/Statü: {animal.breed} · {animal.status} ({animal.gender})"
+        ),
+        "intent": "animal_added",
+        "action_summary": f"Yeni hayvan: {animal.ear_tag} ({animal.name or '-'})",
+        "data_changed": True,
+    }
+
+
 def _handle_milk_message(session: WhatsAppSession, raw: str, norm: str, payload: dict | None = None) -> dict:
     today = date.today()
-    animal = _find_animal_in_text(raw)
+    fid = session.farm_id
+    animal = _find_animal_in_text(raw, farm_id=fid)
 
     morning_m = re.search(r"sabah\s*[:=]?\s*(\d+(?:[.,]\d+)?)", norm)
     evening_m = re.search(r"aksam\s*[:=]?\s*(\d+(?:[.,]\d+)?)", norm)
@@ -500,6 +649,7 @@ def _handle_milk_message(session: WhatsAppSession, raw: str, norm: str, payload:
     if target_animal_id:
         target_animal = db.session.get(Animal, target_animal_id)
         rec = MilkRecord(
+            farm_id=fid,
             record_date=today,
             record_scope="Bireysel",
             animal_id=target_animal.id,
@@ -519,9 +669,9 @@ def _handle_milk_message(session: WhatsAppSession, raw: str, norm: str, payload:
             "data_changed": True,
         }
 
-    active_count = Animal.query.filter_by(status="Sağmal").count()
+    active_count = Animal.query.filter_by(farm_id=fid, status="Sağmal").count()
     existing = MilkRecord.query.filter_by(
-        record_date=today, record_scope="Sürü Tank Toplamı"
+        farm_id=fid, record_date=today, record_scope="Sürü Tank Toplamı"
     ).first()
     if existing:
         # Sabah ve akşam gün içinde ayrı mesajlarda gönderildiyse önceki sağımı koru
@@ -541,6 +691,7 @@ def _handle_milk_message(session: WhatsAppSession, raw: str, norm: str, payload:
         avg_cow = round(total / active_count, 2) if active_count > 0 else 0.0
         db.session.add(
             MilkRecord(
+                farm_id=fid,
                 record_date=today,
                 record_scope="Sürü Tank Toplamı",
                 animal_id=None,
@@ -552,7 +703,7 @@ def _handle_milk_message(session: WhatsAppSession, raw: str, norm: str, payload:
             )
         )
     db.session.flush()
-    anomaly = evaluate_milk_anomaly(ref_date=today)
+    anomaly = evaluate_milk_anomaly(ref_date=today, farm_id=fid)
     warn_line = f"\n⚠️ *DİKKAT:* {anomaly['message']}" if anomaly else ""
     return {
         "reply": (
@@ -567,7 +718,7 @@ def _handle_milk_message(session: WhatsAppSession, raw: str, norm: str, payload:
 
 
 def _handle_calving_message(session: WhatsAppSession, raw: str, norm: str) -> dict:
-    mother = _find_animal_in_text(raw)
+    mother = _find_animal_in_text(raw, farm_id=session.farm_id)
     if not mother:
         session.pending_intent = "calving_mother"
         session.missing_field = "mother"
@@ -636,7 +787,7 @@ def _finalize_or_ask_calf(
     _clear_session(session)
     b_date = date.fromisoformat(payload.get("event_date") or date.today().isoformat())
     final_tag = ear_tag or _generate_temp_calf_tag(mother, calf_name)
-    if Animal.query.filter_by(ear_tag=final_tag).first():
+    if Animal.query.filter_by(farm_id=mother.farm_id, ear_tag=final_tag).first():
         final_tag = _generate_temp_calf_tag(mother, calf_name)
 
     calving_event = ReproductionEvent(
@@ -738,7 +889,7 @@ def _save_insemination(
 
 
 def _handle_reproduction_message(session: WhatsAppSession, raw: str, norm: str) -> dict:
-    animal = _find_animal_in_text(raw)
+    animal = _find_animal_in_text(raw, farm_id=session.farm_id)
     if not animal:
         return {
             "reply": "Üreme kaydı için hayvanın adını veya küpe son 4 hanesini de yazın (Örn: `Fındık tohumlandı BOGA-HOL-950`).",
@@ -802,7 +953,7 @@ def _handle_reproduction_message(session: WhatsAppSession, raw: str, norm: str) 
 
 
 def _handle_health_message(session: WhatsAppSession, raw: str, norm: str) -> dict:
-    animal = _find_animal_in_text(raw)
+    animal = _find_animal_in_text(raw, farm_id=session.farm_id)
     if not animal:
         return {
             "reply": "Sağlık kaydı için hayvan adı veya küpe no belirtin (Örn: `Karagöz mastitis tedavisi 5 gün arınma`).",
@@ -842,7 +993,8 @@ def _handle_health_message(session: WhatsAppSession, raw: str, norm: str) -> dic
 
 
 def _handle_feed_message(session: WhatsAppSession, raw: str, norm: str, payload: dict | None = None) -> dict:
-    feeds = FeedInventory.query.all()
+    fid = session.farm_id
+    feeds = FeedInventory.query.filter_by(farm_id=fid).all()
     matched_feed = None
     for f in feeds:
         f_norm = _norm(f.feed_name)
@@ -856,8 +1008,31 @@ def _handle_feed_message(session: WhatsAppSession, raw: str, norm: str, payload:
     if kg_match and "ton" in norm:
         amount *= 1000.0
 
+    # Boş çiftlikte ilk kez yem giriliyorsa bilinen yem adını otomatik oluştur
+    if not matched_feed and amount:
+        auto_feed_map = (
+            ("yonca", "Kuru Yonca Otu"),
+            ("silaj", "Mısır Silajı"),
+            ("sut yemi", "Süt Yemi"),
+            ("yem", "Süt Yemi"),
+            ("arpa", "Arpa Ezmesi"),
+            ("saman", "Buğday Samanı"),
+        )
+        for kw, canonical in auto_feed_map:
+            if kw in norm:
+                matched_feed = FeedInventory(
+                    farm_id=fid,
+                    feed_name=canonical,
+                    current_stock_kg=0.0,
+                    daily_consumption_kg=25.0,
+                    unit_price_per_kg=8.0,
+                )
+                db.session.add(matched_feed)
+                db.session.flush()
+                break
+
     if not matched_feed:
-        if amount:
+        if amount and feeds:
             session.pending_intent = "feed_select"
             session.missing_field = "feed_name"
             session.pending_payload_json = json.dumps({"amount": amount, "raw_op": norm})

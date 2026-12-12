@@ -11,7 +11,8 @@ import requests as http_requests
 from apscheduler.schedulers.background import BackgroundScheduler
 from flask import Flask
 
-from models import WhatsAppMessageLog, db
+from models import Farm, FarmTelegramBinding, WhatsAppMessageLog, db
+from services.farm_service import get_or_create_demo_farm
 from services.whatsapp_bot import build_whatsapp_report, get_whatsapp_settings
 
 _scheduler: BackgroundScheduler | None = None
@@ -110,33 +111,45 @@ def send_whatsapp_cloud_message(to_phone: str, message_text: str) -> bool:
         return False
 
 
-def run_scheduled_whatsapp_report_job(ref_date: date | None = None) -> dict:
-    """Seçilen sıklığa (Haftalık: Pazar, Aylık: Ayın 1'i) göre rapor gönderir."""
-    today = ref_date or date.today()
-    settings = get_whatsapp_settings()
+def _run_report_for_farm(farm: Farm, today: date) -> dict:
+    settings = get_whatsapp_settings(farm_id=farm.id)
     if not settings.get("auto_report_enabled"):
-        return {"sent": False, "reason": "disabled"}
+        return {"sent": False, "reason": "disabled", "farm_code": farm.code}
 
     freq = settings.get("report_frequency", "Haftalık")
     if freq == "Kapalı":
-        return {"sent": False, "reason": "frequency_off"}
+        return {"sent": False, "reason": "frequency_off", "farm_code": farm.code}
 
     should_send_weekly = freq == "Haftalık" and today.weekday() == 6  # Pazar
     should_send_monthly = freq == "Aylık" and today.day == 1
     if not (should_send_weekly or should_send_monthly):
-        return {"sent": False, "reason": "not_due_today"}
+        return {"sent": False, "reason": "not_due_today", "farm_code": farm.code}
 
     period = "monthly" if should_send_monthly else "weekly"
-    report_text = build_whatsapp_report(period)
+    report_text = build_whatsapp_report(period, farm_id=farm.id)
     target_phone = settings.get("phone_number", "")
-    target_tg_chat = settings.get("telegram_chat_id", "") or os.environ.get("TELEGRAM_CHAT_ID", "")
     wa_ok = send_whatsapp_cloud_message(target_phone, report_text)
-    tg_ok = send_telegram_message(target_tg_chat, report_text)
-    remote_ok = wa_ok or tg_ok
 
+    # Çiftliğe bağlı tüm Telegram sohbetlerine (ve varsa ayardaki chat_id'ye) gönder
+    chat_ids: list[str] = []
+    for b in FarmTelegramBinding.query.filter_by(farm_id=farm.id).all():
+        if b.chat_id and b.chat_id not in chat_ids:
+            chat_ids.append(b.chat_id)
+    cfg_tg = (settings.get("telegram_chat_id") or "").strip()
+    if cfg_tg and cfg_tg not in chat_ids:
+        chat_ids.append(cfg_tg)
+
+    tg_ok = False
+    for cid in chat_ids:
+        if send_telegram_message(cid, report_text):
+            tg_ok = True
+
+    remote_ok = wa_ok or tg_ok
+    first_cid = chat_ids[0] if chat_ids else ""
     db.session.add(
         WhatsAppMessageLog(
-            sender_key=(f"tg:{target_tg_chat}" if target_tg_chat else target_phone) or "group_default",
+            farm_id=farm.id,
+            sender_key=(f"tg:{first_cid}" if first_cid else target_phone) or "group_default",
             group_name=settings.get("group_name", "Süt Takibi"),
             direction="outgoing",
             message_text=report_text,
@@ -145,7 +158,41 @@ def run_scheduled_whatsapp_report_job(ref_date: date | None = None) -> dict:
         )
     )
     db.session.commit()
-    return {"sent": True, "period": period, "remote_ok": remote_ok, "wa_ok": wa_ok, "tg_ok": tg_ok}
+    return {
+        "sent": True,
+        "period": period,
+        "remote_ok": remote_ok,
+        "wa_ok": wa_ok,
+        "tg_ok": tg_ok,
+        "farm_code": farm.code,
+    }
+
+
+def run_scheduled_whatsapp_report_job(ref_date: date | None = None, farm_id: int | None = None) -> dict:
+    """Seçilen sıklığa (Haftalık: Pazar, Aylık: Ayın 1'i) göre her çiftliğe kendi raporunu gönderir."""
+    today = ref_date or date.today()
+    if farm_id is not None:
+        farm = db.session.get(Farm, farm_id)
+        if not farm:
+            return {"sent": False, "reason": "farm_not_found"}
+        return _run_report_for_farm(farm, today)
+
+    farms = Farm.query.all()
+    if not farms:
+        farms = [get_or_create_demo_farm()]
+
+    results = [_run_report_for_farm(f, today) for f in farms]
+    sent_results = [r for r in results if r.get("sent")]
+    if len(results) == 1:
+        return results[0]
+    first = sent_results[0] if sent_results else results[0]
+    return {
+        "sent": bool(sent_results),
+        "period": first.get("period"),
+        "remote_ok": any(r.get("remote_ok") for r in sent_results),
+        "sent_farms": len(sent_results),
+        "total_farms": len(results),
+    }
 
 
 def init_whatsapp_scheduler(app: Flask) -> None:

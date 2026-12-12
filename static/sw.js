@@ -1,18 +1,18 @@
-const CACHE_NAME = "suru-takip-pwa-v12";
+const CACHE_NAME = "suru-takip-pwa-v13";
 const APP_SHELL = [
   "/",
-  "/static/css/app.css?v=12",
-  "/static/js/whatsapp_bot_static.js?v=12",
-  "/static/js/demo_backend.js?v=12",
-  "/static/js/pasture_3d.js?v=12",
-  "/static/js/slingshot_audio.js?v=12",
-  "/static/js/slingshot_levels.js?v=12",
-  "/static/js/slingshot_game.js?v=12",
-  "/static/js/api.js?v=12",
-  "/static/js/image_utils.js?v=12",
-  "/static/js/qr_scanner.js?v=12",
-  "/static/js/charts.js?v=12",
-  "/static/js/app.js?v=12",
+  "/static/css/app.css?v=13",
+  "/static/js/whatsapp_bot_static.js?v=13",
+  "/static/js/demo_backend.js?v=13",
+  "/static/js/pasture_3d.js?v=13",
+  "/static/js/slingshot_audio.js?v=13",
+  "/static/js/slingshot_levels.js?v=13",
+  "/static/js/slingshot_game.js?v=13",
+  "/static/js/api.js?v=13",
+  "/static/js/image_utils.js?v=13",
+  "/static/js/qr_scanner.js?v=13",
+  "/static/js/charts.js?v=13",
+  "/static/js/app.js?v=13",
   "/static/manifest.json",
   "/static/icons/icon.svg"
 ];

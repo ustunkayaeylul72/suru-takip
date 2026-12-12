@@ -12,9 +12,19 @@ class Animal(db.Model):
     """İşletmedeki her büyükbaş hayvanın temel kimlik ve profil kaydı."""
 
     __tablename__ = "animals"
+    __table_args__ = (
+        db.UniqueConstraint("farm_id", "ear_tag", name="uq_animal_farm_ear_tag"),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
-    ear_tag = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    farm_id = db.Column(
+        db.Integer,
+        db.ForeignKey("farms.id", ondelete="CASCADE"),
+        nullable=False,
+        default=1,
+        index=True,
+    )
+    ear_tag = db.Column(db.String(64), nullable=False, index=True)
     name = db.Column(db.String(80), nullable=True)
     breed = db.Column(db.String(60), nullable=False, default="Holstein")
     gender = db.Column(db.String(16), nullable=False, default="Dişi")

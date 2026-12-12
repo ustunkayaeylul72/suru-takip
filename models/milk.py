@@ -11,6 +11,13 @@ class MilkRecord(db.Model):
     __tablename__ = "milk_records"
 
     id = db.Column(db.Integer, primary_key=True)
+    farm_id = db.Column(
+        db.Integer,
+        db.ForeignKey("farms.id", ondelete="CASCADE"),
+        nullable=False,
+        default=1,
+        index=True,
+    )
     record_date = db.Column(db.Date, nullable=False, index=True)
     record_scope = db.Column(
         db.String(32), nullable=False, default="Sürü Tank Toplamı", index=True

@@ -24,6 +24,8 @@ from models import (
     db,
 )
 
+from services.farm_service import resolve_farm_id
+
 # Kural 6'da tekrarlayan mastitis / ayak tedavisi tespiti için anahtar kelimeler
 CHRONIC_ISSUE_KEYWORDS = (
     "mastitis",
@@ -197,6 +199,7 @@ def create_calf_and_task_chain(
 
     clean_tag = calf_ear_tag.strip().upper()
     calf = Animal(
+        farm_id=mother.farm_id,
         ear_tag=clean_tag,
         name=calf_name.strip() or None,
         breed=calf_breed or mother.breed,
@@ -271,7 +274,8 @@ def check_inbreeding_risk(animal: Animal, bull_code: str | None) -> dict:
 
     if mother_tag:
         mother = Animal.query.filter(
-            func.upper(Animal.ear_tag) == mother_tag
+            Animal.farm_id == animal.farm_id,
+            func.upper(Animal.ear_tag) == mother_tag,
         ).first()
         if mother:
             maternal_grandsire = _norm_code(mother.father_ear_tag)
@@ -282,7 +286,10 @@ def check_inbreeding_risk(animal: Animal, bull_code: str | None) -> dict:
 
     if father:
         # Baba üzerinden aynı boğaya ait başka bir ebeveyn bağı olup olmadığını kontrol et
-        sire_record = Animal.query.filter(func.upper(Animal.ear_tag) == father).first()
+        sire_record = Animal.query.filter(
+            Animal.farm_id == animal.farm_id,
+            func.upper(Animal.ear_tag) == father,
+        ).first()
         if sire_record and _norm_code(sire_record.father_ear_tag) == bull:
             reasons.append(
                 f"Seçilen boğa kodu ({bull}), hayvanın baba tarafından dedesi ile aynı."
@@ -343,12 +350,14 @@ def get_animal_active_withdrawal(
     }
 
 
-def get_all_active_withdrawals(ref_date: date | None = None) -> list[dict]:
+def get_all_active_withdrawals(ref_date: date | None = None, farm_id: int | None = None) -> list[dict]:
     """İşletmedeki tüm aktif arınma kilidi bulunan hayvanların listesini döndürür."""
     today = ref_date or date.today()
+    fid = resolve_farm_id(farm_id)
     records = (
         HealthRecord.query.join(Animal)
         .filter(
+            Animal.farm_id == fid,
             HealthRecord.withdrawal_days > 0,
             HealthRecord.withdrawal_end_date.isnot(None),
             HealthRecord.withdrawal_end_date >= today,
@@ -378,14 +387,15 @@ def get_all_active_withdrawals(ref_date: date | None = None) -> list[dict]:
 # ---------------------------------------------------------------------------
 # 5. GÜNLÜK TANK SÜTÜ VE "SESSİZ KAYIP" ANOMALİ UYARISI
 # ---------------------------------------------------------------------------
-def evaluate_milk_anomaly(ref_date: date | None = None) -> dict | None:
+def evaluate_milk_anomaly(ref_date: date | None = None, farm_id: int | None = None) -> dict | None:
     """Son tank sütü kaydını önceki 7 günlük hareketli ortalamayla karşılaştırır.
 
     Eşik: Son kayıt, önceki 7 günlük hareketli ortalamanın %8 veya daha fazla
     altına düşmüşse sessiz verim kaybı uyarısı üretir.
     """
     threshold_pct = float(_cfg("MILK_DROP_ANOMALY_THRESHOLD_PCT", 8.0))
-    query = MilkRecord.query.filter_by(record_scope="Sürü Tank Toplamı")
+    fid = resolve_farm_id(farm_id)
+    query = MilkRecord.query.filter_by(farm_id=fid, record_scope="Sürü Tank Toplamı")
     if ref_date is not None:
         query = query.filter(MilkRecord.record_date <= ref_date)
 
@@ -436,10 +446,11 @@ def evaluate_milk_anomaly(ref_date: date | None = None) -> dict | None:
 # ---------------------------------------------------------------------------
 # 6. HIZLI KARNE PUANI (YEŞİL / SARI / KIRMIZI)
 # ---------------------------------------------------------------------------
-def _get_herd_avg_milk_per_animal() -> float:
+def _get_herd_avg_milk_per_animal(farm_id: int | None = None) -> float:
     """Sürü tankı son 7 günlük ortalama hayvan başı süt verimini döndürür."""
+    fid = resolve_farm_id(farm_id)
     latest_tank = (
-        MilkRecord.query.filter_by(record_scope="Sürü Tank Toplamı")
+        MilkRecord.query.filter_by(farm_id=fid, record_scope="Sürü Tank Toplamı")
         .order_by(MilkRecord.record_date.desc())
         .limit(7)
         .all()
@@ -515,7 +526,7 @@ def recalculate_animal_score(animal: Animal, ref_date: date | None = None) -> st
     currently_second_try = max_insem_num == 2
 
     low_individual_yield = False
-    herd_avg = _get_herd_avg_milk_per_animal()
+    herd_avg = _get_herd_avg_milk_per_animal(farm_id=animal.farm_id)
     if herd_avg > 0 and animal.status == "Sağmal":
         indiv_records = (
             MilkRecord.query.filter_by(
@@ -539,9 +550,10 @@ def recalculate_animal_score(animal: Animal, ref_date: date | None = None) -> st
     return "Yeşil"
 
 
-def recalculate_all_scores(ref_date: date | None = None) -> None:
-    """Tüm hayvanların karne puanını günceller."""
-    for animal in Animal.query.all():
+def recalculate_all_scores(ref_date: date | None = None, farm_id: int | None = None) -> None:
+    """Çiftlikteki tüm hayvanların karne puanını günceller."""
+    fid = resolve_farm_id(farm_id)
+    for animal in Animal.query.filter_by(farm_id=fid).all():
         recalculate_animal_score(animal, ref_date=ref_date)
 
 
@@ -559,9 +571,10 @@ def update_feed_days_left(feed: FeedInventory) -> float:
     return feed.estimated_days_left
 
 
-def get_milk_price_per_liter() -> float:
+def get_milk_price_per_liter(farm_id: int | None = None) -> float:
     """Kayıtlı süt litre fiyatını döndürür."""
-    setting = AppSetting.query.filter_by(key="milk_price_per_liter").first()
+    fid = resolve_farm_id(farm_id)
+    setting = AppSetting.query.filter_by(farm_id=fid, key="milk_price_per_liter").first()
     if setting:
         try:
             return float(setting.value)
@@ -570,9 +583,10 @@ def get_milk_price_per_liter() -> float:
     return float(_cfg("DEFAULT_MILK_PRICE_PER_LITER", 17.50))
 
 
-def calculate_feed_profitability_summary() -> dict:
+def calculate_feed_profitability_summary(farm_id: int | None = None) -> dict:
     """Günlük toplam yem maliyeti ile günlük süt gelirini karşılaştırır."""
-    feeds = FeedInventory.query.order_by(FeedInventory.estimated_days_left.asc()).all()
+    fid = resolve_farm_id(farm_id)
+    feeds = FeedInventory.query.filter_by(farm_id=fid).order_by(FeedInventory.estimated_days_left.asc()).all()
     threshold = float(_cfg("FEED_LOW_STOCK_DAYS_THRESHOLD", 5.0))
 
     daily_feed_cost = sum(
@@ -585,11 +599,11 @@ def calculate_feed_profitability_summary() -> dict:
     ]
 
     latest_tank = (
-        MilkRecord.query.filter_by(record_scope="Sürü Tank Toplamı")
+        MilkRecord.query.filter_by(farm_id=fid, record_scope="Sürü Tank Toplamı")
         .order_by(MilkRecord.record_date.desc(), MilkRecord.id.desc())
         .first()
     )
-    milk_price = get_milk_price_per_liter()
+    milk_price = get_milk_price_per_liter(farm_id=fid)
     latest_liters = latest_tank.total_liters if latest_tank else 0.0
     daily_milk_revenue = latest_liters * milk_price
     gross_margin = daily_milk_revenue - daily_feed_cost
@@ -611,9 +625,10 @@ def calculate_feed_profitability_summary() -> dict:
     }
 
 
-def count_pregnant_animals() -> int:
+def count_pregnant_animals(farm_id: int | None = None) -> int:
     """Statüsü 'Gebe' olan veya aktif gebeliği doğrulanmış hayvan sayısını döndürür."""
-    animals = Animal.query.all()
+    fid = resolve_farm_id(farm_id)
+    animals = Animal.query.filter_by(farm_id=fid).all()
     pregnant_count = 0
     for animal in animals:
         if animal.status == "Gebe":

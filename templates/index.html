@@ -7,7 +7,7 @@
   <title>Akıllı Sürü Takip ve Karar Destek Sistemi</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/css/app.css?v=12" />
+  <link rel="stylesheet" href="/static/css/app.css?v=13" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/matter-js@0.19.0/build/matter.min.js" defer></script>
@@ -37,7 +37,10 @@
         <div class="topbar-sub">Karar Destek &amp; Dijital Ahır Asistanı</div>
       </div>
     </div>
-    <div style="display:flex; align-items:center; gap:8px;">
+    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+      <button id="farmSwitchBtn" class="status-pill" type="button" style="border:none; color:#fff; cursor:pointer; background:rgba(255,255,255,0.22);">
+        🏡 Çiftlik: DEMO
+      </button>
       <button id="togglePastureFullscreenBtn" class="status-pill" type="button" style="border:none; color:#fff; cursor:pointer;">
         3D Çayır
       </button>
@@ -83,6 +86,20 @@
         </button>
       </div>
       <div id="quickSearchResults" class="card" style="display:none;"></div>
+
+      <div id="dashboardEmptyBanner" class="card" style="display:none; border:2px dashed #0f766e; background:#f0fdfa;">
+        <div style="font-weight:800; font-size:1rem; color:#0f766e; margin-bottom:4px;">
+          🐄 Çiftliğiniz Hazır! Sıfırdan Başlayın
+        </div>
+        <p style="margin:0 0 10px; font-size:0.88rem; color:#115e59;">
+          Henüz hayvan kaydınız yok. Hayvanlarınızı kendiniz ekleyebilir, Telegram'dan
+          <code>Yeni inek Sarıkız TR-35-001421 Holstein</code> yazabilir veya öğrenmek için örnek sürü yükleyebilirsiniz.
+        </p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="emptyAddAnimalBtn" class="btn btn-primary btn-sm" type="button">+ İlk Hayvanımı Ekle</button>
+          <button id="emptyLoadDemoBtn" class="btn btn-outline btn-sm" type="button">🎓 Öğrenmek İçin Örnek Hayvan Yükle</button>
+        </div>
+      </div>
 
       <div class="kpi-grid">
         <div class="kpi-card">
@@ -863,16 +880,57 @@
     </div>
   </div>
 
-  <script src="/static/js/whatsapp_bot_static.js?v=12"></script>
-  <script src="/static/js/demo_backend.js?v=12"></script>
-  <script src="/static/js/pasture_3d.js?v=12"></script>
-  <script src="/static/js/slingshot_audio.js?v=12"></script>
-  <script src="/static/js/slingshot_levels.js?v=12"></script>
-  <script src="/static/js/slingshot_game.js?v=12"></script>
-  <script src="/static/js/api.js?v=12"></script>
-  <script src="/static/js/image_utils.js?v=12"></script>
-  <script src="/static/js/qr_scanner.js?v=12"></script>
-  <script src="/static/js/charts.js?v=12"></script>
-  <script src="/static/js/app.js?v=12"></script>
+  <!-- Çiftlik Seçimi / Müşteri İzolasyonu Modalı -->
+  <div id="farmModal" class="modal-backdrop" onclick="closeModal('farmModal')">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="card-title">
+        <span>🏡 Çiftlik Hesabınız (Müşteri Alanı)</span>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('farmModal')" type="button">Kapat</button>
+      </div>
+      <div id="farmCurrentBanner" style="padding:10px 12px; border-radius:10px; background:#f0fdfa; border:1px solid #99f6e4; margin-bottom:12px; font-size:0.86rem;">
+        Aktif Çiftlik: <strong id="farmModalActiveCode">DEMO</strong>
+      </div>
+
+      <div style="border:1px solid var(--border); border-radius:12px; padding:12px; margin-bottom:10px;">
+        <div style="font-weight:800; margin-bottom:6px;">1. Yeni Boş Çiftlik Aç (Kendi Sürünü Kur)</div>
+        <p style="font-size:0.82rem; color:var(--muted); margin:0 0 8px;">
+          Size özel benzersiz bir çiftlik kodu üretilir. Verileriniz diğer kullanıcılardan tamamen ayrı tutulur.
+        </p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <input id="newFarmNameInput" class="input" placeholder="Çiftlik adı (opsiyonel, örn. Yıldız Çiftliği)" style="flex:1; min-width:180px;" />
+          <button id="createNewFarmBtn" class="btn btn-primary" type="button">✨ Boş Çiftlik Oluştur</button>
+        </div>
+      </div>
+
+      <div style="border:1px solid var(--border); border-radius:12px; padding:12px; margin-bottom:10px;">
+        <div style="font-weight:800; margin-bottom:6px;">2. Mevcut Çiftlik Koduma Gir</div>
+        <p style="font-size:0.82rem; color:var(--muted); margin:0 0 8px;">
+          Telegram botuna <code>/start</code> yazdığınızda verilen kodu (örn. <code>CIFTLIK-4821</code>) girin.
+        </p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <input id="joinFarmCodeInput" class="input" placeholder="CIFTLIK-XXXX" style="flex:1; min-width:160px; text-transform:uppercase;" />
+          <button id="joinExistingFarmBtn" class="btn btn-success" type="button">🔓 Çiftliğe Gir</button>
+        </div>
+      </div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button id="switchToDemoFarmBtn" class="btn btn-outline btn-sm" style="flex:1;" type="button">🎓 Örnek Çiftliği İncele (Demo)</button>
+        <button id="resetMyFarmBtn" class="btn btn-danger btn-sm" style="flex:1; display:none;" type="button">🧹 Sürümü Sıfırla (Temiz Başla)</button>
+      </div>
+      <div id="farmTelegramLinkHint" style="margin-top:10px; font-size:0.78rem; color:var(--muted);"></div>
+    </div>
+  </div>
+
+  <script src="/static/js/whatsapp_bot_static.js?v=13"></script>
+  <script src="/static/js/demo_backend.js?v=13"></script>
+  <script src="/static/js/pasture_3d.js?v=13"></script>
+  <script src="/static/js/slingshot_audio.js?v=13"></script>
+  <script src="/static/js/slingshot_levels.js?v=13"></script>
+  <script src="/static/js/slingshot_game.js?v=13"></script>
+  <script src="/static/js/api.js?v=13"></script>
+  <script src="/static/js/image_utils.js?v=13"></script>
+  <script src="/static/js/qr_scanner.js?v=13"></script>
+  <script src="/static/js/charts.js?v=13"></script>
+  <script src="/static/js/app.js?v=13"></script>
 </body>
 </html>

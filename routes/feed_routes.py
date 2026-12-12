@@ -3,6 +3,7 @@
 from flask import Blueprint, jsonify, request
 
 from models import FeedInventory, db
+from services.farm_service import resolve_request_farm
 from services.rules_engine import (
     calculate_feed_profitability_summary,
     update_feed_days_left,
@@ -14,11 +15,14 @@ feed_bp = Blueprint("feeds", __name__)
 @feed_bp.route("/api/feeds", methods=["GET"])
 def list_feeds():
     """Yem stok kalemlerini ve günlük maliyet/gelir özetini döndürür."""
-    feeds = FeedInventory.query.order_by(FeedInventory.estimated_days_left.asc()).all()
+    farm = resolve_request_farm()
+    if not farm:
+        return jsonify({"error": "Geçersiz çiftlik kodu."}), 404
+    feeds = FeedInventory.query.filter_by(farm_id=farm.id).order_by(FeedInventory.estimated_days_left.asc()).all()
     return jsonify(
         {
             "feeds": [f.to_dict() for f in feeds],
-            "profitability": calculate_feed_profitability_summary(),
+            "profitability": calculate_feed_profitability_summary(farm_id=farm.id),
         }
     )
 
@@ -26,6 +30,9 @@ def list_feeds():
 @feed_bp.route("/api/feeds", methods=["POST"])
 def create_or_upsert_feed():
     """Yeni yem kalemi ekler veya mevcut yem stokunu günceller."""
+    farm = resolve_request_farm()
+    if not farm:
+        return jsonify({"error": "Geçersiz çiftlik kodu."}), 404
     data = request.get_json(silent=True) or {}
     feed_name = (data.get("feed_name") or "").strip()
     if not feed_name:
@@ -37,9 +44,10 @@ def create_or_upsert_feed():
     if stock < 0 or daily < 0 or price < 0:
         return jsonify({"error": "Stok, tüketim ve fiyat negatif olamaz."}), 400
 
-    feed = FeedInventory.query.filter_by(feed_name=feed_name).first()
+    feed = FeedInventory.query.filter_by(farm_id=farm.id, feed_name=feed_name).first()
     if not feed:
         feed = FeedInventory(
+            farm_id=farm.id,
             feed_name=feed_name,
             current_stock_kg=stock,
             daily_consumption_kg=daily,
@@ -59,7 +67,7 @@ def create_or_upsert_feed():
         jsonify(
             {
                 "feed": feed.to_dict(),
-                "profitability": calculate_feed_profitability_summary(),
+                "profitability": calculate_feed_profitability_summary(farm_id=farm.id),
             }
         ),
         status_code,
@@ -69,8 +77,9 @@ def create_or_upsert_feed():
 @feed_bp.route("/api/feeds/<int:feed_id>", methods=["PUT"])
 def update_feed(feed_id: int):
     """Yem stok, tüketim veya birim fiyat bilgisini günceller."""
+    farm = resolve_request_farm()
     feed = db.session.get(FeedInventory, feed_id)
-    if not feed:
+    if not feed or (farm and feed.farm_id != farm.id):
         return jsonify({"error": "Yem kalemi bulunamadı."}), 404
 
     data = request.get_json(silent=True) or {}
@@ -88,7 +97,7 @@ def update_feed(feed_id: int):
     return jsonify(
         {
             "feed": feed.to_dict(),
-            "profitability": calculate_feed_profitability_summary(),
+            "profitability": calculate_feed_profitability_summary(farm_id=feed.farm_id),
         }
     )
 
@@ -96,8 +105,9 @@ def update_feed(feed_id: int):
 @feed_bp.route("/api/feeds/<int:feed_id>", methods=["DELETE"])
 def delete_feed(feed_id: int):
     """Yem kalemini siler."""
+    farm = resolve_request_farm()
     feed = db.session.get(FeedInventory, feed_id)
-    if not feed:
+    if not feed or (farm and feed.farm_id != farm.id):
         return jsonify({"error": "Yem kalemi bulunamadı."}), 404
     db.session.delete(feed)
     db.session.commit()

@@ -26,16 +26,19 @@ from services.rules_engine import (
 )
 
 
-def seed_database_if_empty(force: bool = False) -> bool:
-    """Veritabanı boşsa gerçekçi küçük-orta ölçekli süt işletmesi verisi ekler."""
-    if not force and Animal.query.first() is not None:
+def seed_database_if_empty(force: bool = False, farm_id: int | None = None) -> bool:
+    """Hedef çiftlik boşsa gerçekçi küçük-orta ölçekli süt işletmesi verisi ekler."""
+    from services.farm_service import get_or_create_demo_farm
+
+    target_farm_id = farm_id if farm_id is not None else get_or_create_demo_farm().id
+    if not force and Animal.query.filter_by(farm_id=target_farm_id).first() is not None:
         return False
 
     today = date.today()
 
     # 1. İşletme Ayarı (Süt litre fiyatı)
-    if not AppSetting.query.filter_by(key="milk_price_per_liter").first():
-        db.session.add(AppSetting(key="milk_price_per_liter", value="17.50"))
+    if not AppSetting.query.filter_by(farm_id=target_farm_id, key="milk_price_per_liter").first():
+        db.session.add(AppSetting(farm_id=target_farm_id, key="milk_price_per_liter", value="17.50"))
 
     # 2. 10 Adet Farklı Durumlarda Hayvan
     animals_spec = [
@@ -145,6 +148,7 @@ def seed_database_if_empty(force: bool = False) -> bool:
     for spec in animals_spec:
         animal = Animal(
             **spec,
+            farm_id=target_farm_id,
             qr_code_data=f"SURUTAKIP:ANIMAL:{spec['ear_tag']}",
             score_status="Yeşil",
         )
@@ -328,6 +332,7 @@ def seed_database_if_empty(force: bool = False) -> bool:
         total = round(morning + evening, 2)
         db.session.add(
             MilkRecord(
+                farm_id=target_farm_id,
                 record_date=today - timedelta(days=days_ago),
                 record_scope="Sürü Tank Toplamı",
                 animal_id=None,
@@ -343,6 +348,7 @@ def seed_database_if_empty(force: bool = False) -> bool:
     for days_ago in (3, 2, 1):
         db.session.add(
             MilkRecord(
+                farm_id=target_farm_id,
                 record_date=today - timedelta(days=days_ago),
                 record_scope="Bireysel",
                 animal_id=sarikiz.id,
@@ -355,6 +361,7 @@ def seed_database_if_empty(force: bool = False) -> bool:
         )
         db.session.add(
             MilkRecord(
+                farm_id=target_farm_id,
                 record_date=today - timedelta(days=days_ago),
                 record_scope="Bireysel",
                 animal_id=animal_map["TR-35-001424"].id,
@@ -369,24 +376,28 @@ def seed_database_if_empty(force: bool = False) -> bool:
     # 6. Yem Stokları (biri <= 5 gün uyarısı verecek şekilde)
     feeds = [
         FeedInventory(
+            farm_id=target_farm_id,
             feed_name="Süt Yemi (21 HP)",
             current_stock_kg=1150.0,
             daily_consumption_kg=62.0,
             unit_price_per_kg=12.80,
         ),
         FeedInventory(
+            farm_id=target_farm_id,
             feed_name="Mısır Silajı",
             current_stock_kg=3400.0,
             daily_consumption_kg=210.0,
             unit_price_per_kg=2.60,
         ),
         FeedInventory(
+            farm_id=target_farm_id,
             feed_name="Kuru Yonca Otu",
             current_stock_kg=220.0,
             daily_consumption_kg=55.0,  # 4.0 gün kaldı -> Sipariş uyarısı!
             unit_price_per_kg=7.20,
         ),
         FeedInventory(
+            farm_id=target_farm_id,
             feed_name="Arpa Ezmesi",
             current_stock_kg=450.0,
             daily_consumption_kg=28.0,
@@ -398,6 +409,6 @@ def seed_database_if_empty(force: bool = False) -> bool:
         db.session.add(f)
 
     db.session.flush()
-    recalculate_all_scores(ref_date=today)
+    recalculate_all_scores(ref_date=today, farm_id=target_farm_id)
     db.session.commit()
     return True

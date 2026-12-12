@@ -202,8 +202,24 @@ class WhatsAppBotTestCase(unittest.TestCase):
             },
         )
         self.assertEqual(r_start.status_code, 200)
-        self.assertEqual(r_start.get_json()["intent"], "help")
+        self.assertEqual(r_start.get_json()["intent"], "start")
         mock_tg_send.assert_called()
+
+        # Grubu örnek/seeded DEMO çiftliğine bağla
+        r_bind = self.client.post(
+            "/api/telegram/webhook",
+            json={
+                "update_id": 10015,
+                "message": {
+                    "message_id": 15,
+                    "from": {"id": 42, "is_bot": False, "first_name": "Eylül"},
+                    "chat": {"id": -100999888, "type": "supergroup", "title": "Süt Takibi"},
+                    "text": "BAGLAN DEMO",
+                },
+            },
+        )
+        self.assertEqual(r_bind.status_code, 200)
+        self.assertEqual(r_bind.get_json()["intent"], "farm_linked")
 
         # 2. Eksik bilgili doğum -> soru sorulmalı
         r_birth = self.client.post(

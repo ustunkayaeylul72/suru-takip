@@ -62,6 +62,34 @@ const CacheStore = (() => {
   return { set, get };
 })();
 
+const FARM_LS_KEY = "suru_active_farm_code";
+
+function getActiveFarmCode() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const urlCode = (params.get("farm") || "").trim().toUpperCase();
+    if (urlCode) {
+      localStorage.setItem(FARM_LS_KEY, urlCode);
+      return urlCode;
+    }
+    return (localStorage.getItem(FARM_LS_KEY) || "").trim().toUpperCase();
+  } catch (_) {
+    return "";
+  }
+}
+
+function setActiveFarmCode(code) {
+  const clean = (code || "").trim().toUpperCase();
+  try {
+    if (clean) localStorage.setItem(FARM_LS_KEY, clean);
+    else localStorage.removeItem(FARM_LS_KEY);
+    const url = new URL(window.location.href);
+    if (clean) url.searchParams.set("farm", clean);
+    else url.searchParams.delete("farm");
+    window.history.replaceState({}, "", url.toString());
+  } catch (_) {}
+}
+
 function isStaticMode() {
   const meta = document.querySelector('meta[name="app-mode"]');
   return (
@@ -77,9 +105,18 @@ async function apiRequest(url, options = {}, cacheKey = null) {
     return { data, fromCache: false };
   }
 
-  const isGet = !options.method || options.method.toUpperCase() === "GET";
+  const farmCode = getActiveFarmCode() || "DEMO";
+  const scopedCacheKey = cacheKey ? `${farmCode}__${cacheKey}` : null;
+  const reqOpts = { ...options };
+  const headers = new Headers(options.headers || {});
+  if (!headers.has("X-Farm-Code")) {
+    headers.set("X-Farm-Code", farmCode);
+  }
+  reqOpts.headers = headers;
+
+  const isGet = !reqOpts.method || reqOpts.method.toUpperCase() === "GET";
   try {
-    const response = await fetch(url, options);
+    const response = await fetch(url, reqOpts);
     const contentType = response.headers.get("content-type") || "";
     const data = contentType.includes("application/json")
       ? await response.json()
@@ -91,13 +128,13 @@ async function apiRequest(url, options = {}, cacheKey = null) {
       err.data = data;
       throw err;
     }
-    if (isGet && cacheKey) {
-      await CacheStore.set(cacheKey, data);
+    if (isGet && scopedCacheKey) {
+      await CacheStore.set(scopedCacheKey, data);
     }
     return { data, fromCache: false };
   } catch (err) {
-    if (isGet && cacheKey && !err.status) {
-      const cached = await CacheStore.get(cacheKey);
+    if (isGet && scopedCacheKey && !err.status) {
+      const cached = await CacheStore.get(scopedCacheKey);
       if (cached !== null) {
         return { data: cached, fromCache: true };
       }

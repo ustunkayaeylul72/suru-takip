@@ -8,6 +8,7 @@ from flask_cors import CORS
 from config import Config
 from models import db
 from routes import register_blueprints
+from services.farm_service import ensure_multi_farm_schema
 from services.seed_data import seed_database_if_empty
 from services.whatsapp_scheduler import init_whatsapp_scheduler
 
@@ -44,6 +45,7 @@ def create_app(config_object: type[Config] | dict | None = None) -> Flask:
 
     with app.app_context():
         db.create_all()
+        ensure_multi_farm_schema()
         if not app.config.get("TESTING", False):
             seed_database_if_empty()
             init_whatsapp_scheduler(app)

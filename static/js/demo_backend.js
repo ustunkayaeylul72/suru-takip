@@ -963,6 +963,22 @@ const StaticBackend = (() => {
       }
     }
 
+    if (path === "/api/farms/current" && method === "GET") {
+      return { id: 1, code: "DEMO", name: "Örnek Çiftlik (Demo)", is_demo: true, animal_count: db.animals.length };
+    }
+    if (path === "/api/farms" && method === "POST") {
+      return { id: 1, code: "DEMO", name: "Yerel Demo Çiftlik", is_demo: true };
+    }
+    if (path.startsWith("/api/farms/lookup/") && method === "GET") {
+      return { id: 1, code: "DEMO", name: "Örnek Çiftlik (Demo)", is_demo: true, animal_count: db.animals.length };
+    }
+    if (path === "/api/farms/load-demo" && method === "POST") {
+      return { loaded: true, animal_count: db.animals.length };
+    }
+    if (path === "/api/farms/reset" && method === "POST") {
+      resetDemoDb();
+      return { reset: true };
+    }
     if (path === "/api/telegram/status" && method === "GET") {
       return { token_configured: false, chat_id: "", webhook_url: "/api/telegram/webhook", static_mode: true };
     }

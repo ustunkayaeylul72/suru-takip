@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from flask import Blueprint, jsonify, render_template, request
 
 from models import Animal, AppSetting, AutomatedTask, MilkRecord, db
+from services.farm_service import resolve_request_farm
 from services.rules_engine import (
     calculate_feed_profitability_summary,
     count_pregnant_animals,
@@ -24,20 +25,24 @@ def index():
 @dashboard_bp.route("/api/dashboard", methods=["GET"])
 def get_dashboard_summary():
     """5 saniyelik günün özeti: üst kartlar, kritik uyarılar ve bugünün görevleri."""
+    farm = resolve_request_farm()
+    if not farm:
+        return jsonify({"error": "Geçersiz çiftlik kodu."}), 404
+
     today = date.today()
-    total_animals = Animal.query.count()
-    active_milking = Animal.query.filter_by(status="Sağmal").count()
-    pregnant_count = count_pregnant_animals()
+    total_animals = Animal.query.filter_by(farm_id=farm.id).count()
+    active_milking = Animal.query.filter_by(farm_id=farm.id, status="Sağmal").count()
+    pregnant_count = count_pregnant_animals(farm_id=farm.id)
 
     today_tank = (
         MilkRecord.query.filter_by(
-            record_scope="Sürü Tank Toplamı", record_date=today
+            farm_id=farm.id, record_scope="Sürü Tank Toplamı", record_date=today
         )
         .order_by(MilkRecord.id.desc())
         .first()
     )
     latest_tank = today_tank or (
-        MilkRecord.query.filter_by(record_scope="Sürü Tank Toplamı")
+        MilkRecord.query.filter_by(farm_id=farm.id, record_scope="Sürü Tank Toplamı")
         .order_by(MilkRecord.record_date.desc(), MilkRecord.id.desc())
         .first()
     )
@@ -47,15 +52,16 @@ def get_dashboard_summary():
     )
 
     # Kritik uyarılar bandı
-    active_withdrawals = get_all_active_withdrawals(ref_date=today)
-    milk_anomaly = evaluate_milk_anomaly(ref_date=today)
-    feed_summary = calculate_feed_profitability_summary()
+    active_withdrawals = get_all_active_withdrawals(ref_date=today, farm_id=farm.id)
+    milk_anomaly = evaluate_milk_anomaly(ref_date=today, farm_id=farm.id)
+    feed_summary = calculate_feed_profitability_summary(farm_id=farm.id)
 
     # Bugün ve gecikmiş + önümüzdeki 3 günlük yaklaşan görevler
     upcoming_cutoff = today + timedelta(days=3)
     tasks_due = (
         AutomatedTask.query.join(Animal)
         .filter(
+            Animal.farm_id == farm.id,
             AutomatedTask.is_completed.is_(False),
             AutomatedTask.due_date <= upcoming_cutoff,
         )
@@ -108,9 +114,13 @@ def update_milk_price():
     if price < 0:
         return jsonify({"error": "Süt fiyatı negatif olamaz."}), 400
 
-    setting = AppSetting.query.filter_by(key="milk_price_per_liter").first()
+    farm = resolve_request_farm()
+    if not farm:
+        return jsonify({"error": "Geçersiz çiftlik kodu."}), 404
+
+    setting = AppSetting.query.filter_by(farm_id=farm.id, key="milk_price_per_liter").first()
     if not setting:
-        setting = AppSetting(key="milk_price_per_liter", value=f"{price:.2f}")
+        setting = AppSetting(farm_id=farm.id, key="milk_price_per_liter", value=f"{price:.2f}")
         db.session.add(setting)
     else:
         setting.value = f"{price:.2f}"

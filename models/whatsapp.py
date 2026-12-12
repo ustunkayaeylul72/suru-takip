@@ -8,9 +8,19 @@ class WhatsAppSession(db.Model):
     """Çok turlu WhatsApp konuşmalarında eksik bilgi bekleyen aktif oturum durumu."""
 
     __tablename__ = "whatsapp_sessions"
+    __table_args__ = (
+        db.UniqueConstraint("farm_id", "sender_key", name="uq_wa_session_farm_sender"),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
-    sender_key = db.Column(db.String(120), unique=True, nullable=False, index=True)
+    farm_id = db.Column(
+        db.Integer,
+        db.ForeignKey("farms.id", ondelete="CASCADE"),
+        nullable=False,
+        default=1,
+        index=True,
+    )
+    sender_key = db.Column(db.String(120), nullable=False, index=True)
     group_name = db.Column(db.String(120), nullable=False, default="Süt Takibi")
     pending_intent = db.Column(db.String(40), nullable=True)
     missing_field = db.Column(db.String(64), nullable=True)
@@ -29,6 +39,13 @@ class WhatsAppMessageLog(db.Model):
     __tablename__ = "whatsapp_message_logs"
 
     id = db.Column(db.Integer, primary_key=True)
+    farm_id = db.Column(
+        db.Integer,
+        db.ForeignKey("farms.id", ondelete="CASCADE"),
+        nullable=False,
+        default=1,
+        index=True,
+    )
     sender_key = db.Column(db.String(120), nullable=False, index=True)
     group_name = db.Column(db.String(120), nullable=False, default="Süt Takibi")
     direction = db.Column(db.String(16), nullable=False)  # incoming | outgoing

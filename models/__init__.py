@@ -4,6 +4,7 @@ from flask_sqlalchemy import SQLAlchemy
 
 db = SQLAlchemy()
 
+from models.farm import Farm, FarmTelegramBinding  # noqa: E402
 from models.animal import Animal  # noqa: E402
 from models.reproduction import ReproductionEvent  # noqa: E402
 from models.task import AutomatedTask  # noqa: E402
@@ -14,6 +15,8 @@ from models.whatsapp import WhatsAppSession, WhatsAppMessageLog  # noqa: E402
 
 __all__ = [
     "db",
+    "Farm",
+    "FarmTelegramBinding",
     "Animal",
     "ReproductionEvent",
     "AutomatedTask",

@@ -164,6 +164,11 @@ async function loadDashboard() {
       ? "Bugünkü tank ortalaması"
       : `Son kayıt (${kpi.latest_milk_date || "-"})`;
 
+    const emptyBanner = document.getElementById("dashboardEmptyBanner");
+    if (emptyBanner) {
+      emptyBanner.style.display = kpi.total_animals === 0 ? "block" : "none";
+    }
+
     renderCriticalAlerts(data.critical_alerts);
     renderDashboardTasks(data.tasks_due);
   } catch (err) {
@@ -427,7 +432,8 @@ async function renderAnimalProfile(animal) {
       StaticBackend.openPrintableVetReport(animal);
     };
   } else {
-    vetBtn.href = `/animals/${animal.id}/vet-report`;
+    const farmParam = encodeURIComponent((typeof getActiveFarmCode === "function" && getActiveFarmCode()) || "DEMO");
+    vetBtn.href = `/animals/${animal.id}/vet-report?farm=${farmParam}`;
     vetBtn.onclick = null;
   }
   const waLines = [
@@ -467,10 +473,11 @@ async function renderAnimalProfile(animal) {
   await renderPhotoBox("profSidePhotoBox", animal.side_photo_path, "Yan Profil");
 
   // QR Kod SVG
+  const farmParam = encodeURIComponent((typeof getActiveFarmCode === "function" && getActiveFarmCode()) || "DEMO");
   const qrUrl =
     typeof isStaticMode === "function" && isStaticMode()
       ? StaticBackend.buildQrDataUri(animal.qr_code_data)
-      : `/api/animals/${animal.id}/qr.svg`;
+      : `/api/animals/${animal.id}/qr.svg?farm=${farmParam}`;
   document.getElementById("profQrImg").src = qrUrl;
   document.getElementById("profQrBox").onclick = () =>
     showLightbox(
@@ -1181,15 +1188,126 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   initSlingshotGameUI();
   initWhatsAppUI();
+  initFarmUI();
 
   document.getElementById("togglePastureFullscreenBtn")?.addEventListener("click", () => togglePastureFullscreen());
   document.getElementById("stageFullscreenBtn")?.addEventListener("click", () => togglePastureFullscreen(true));
   document.getElementById("exitPastureFullscreenBtn")?.addEventListener("click", () => togglePastureFullscreen(false));
 
-  // İlk açılış: Ana ekranı ve çayırdaki sürüyü yükle
+  // İlk açılış: Çiftlik seçilmemişse müşteriye kendi boş çiftliğini açma veya demo inceleme modalını sun
+  const savedCode = typeof getActiveFarmCode === "function" ? getActiveFarmCode() : "DEMO";
+  if (!savedCode && !(typeof isStaticMode === "function" && isStaticMode())) {
+    setActiveFarmCode("DEMO");
+    updateFarmHeaderUI();
+    openModal("farmModal");
+  } else {
+    updateFarmHeaderUI();
+  }
+
+  // Ana ekranı ve çayırdaki sürüyü yükle
   loadDashboard();
   syncPastureHerd();
 });
+
+function updateFarmHeaderUI() {
+  const code = (typeof getActiveFarmCode === "function" && getActiveFarmCode()) || "DEMO";
+  const btn = document.getElementById("farmSwitchBtn");
+  if (btn) btn.textContent = `🏡 ${code}`;
+  const modalCode = document.getElementById("farmModalActiveCode");
+  if (modalCode) modalCode.textContent = code;
+  const resetBtn = document.getElementById("resetMyFarmBtn");
+  if (resetBtn) resetBtn.style.display = code !== "DEMO" ? "inline-flex" : "none";
+  const hint = document.getElementById("farmTelegramLinkHint");
+  if (hint) {
+    hint.innerHTML =
+      code === "DEMO"
+        ? "Şu anda ortak <strong>Örnek (Demo)</strong> çiftliği görüntülüyorsunuz. Kendi gerçek hayvanlarınızı girmek için yukarıdan <strong>Boş Çiftlik Oluştur</strong>'a basın."
+        : `Telegram grubunuza veya botunuza <code>BAGLAN ${escapeHtml(code)}</code> yazarak telefonunuzu da bu çiftliğe bağlayabilirsiniz.`;
+  }
+}
+
+async function switchToFarm(code) {
+  setActiveFarmCode(code);
+  updateFarmHeaderUI();
+  closeModal("farmModal");
+  await Promise.all([loadDashboard(), syncPastureHerd()]);
+  const activeTab = document.querySelector(".nav-item.active")?.dataset?.view;
+  if (activeTab === "animals") {
+    showAnimalList();
+    loadAnimals();
+  } else if (activeTab === "milk-feed") {
+    loadMilkAndFeedScreen();
+  } else if (activeTab === "whatsapp") {
+    loadWhatsAppScreen();
+  }
+}
+
+function initFarmUI() {
+  document.getElementById("farmSwitchBtn")?.addEventListener("click", () => {
+    updateFarmHeaderUI();
+    openModal("farmModal");
+  });
+
+  document.getElementById("createNewFarmBtn")?.addEventListener("click", async () => {
+    const name = document.getElementById("newFarmNameInput")?.value?.trim() || "";
+    try {
+      const { data } = await apiRequest("/api/farms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, load_sample: false }),
+      });
+      await switchToFarm(data.code);
+      showToast(`Yeni boş çiftliğiniz açıldı: ${data.code}`);
+    } catch (err) {
+      showToast(err.message || "Çiftlik oluşturulamadı.", true);
+    }
+  });
+
+  document.getElementById("joinExistingFarmBtn")?.addEventListener("click", async () => {
+    const code = (document.getElementById("joinFarmCodeInput")?.value || "").trim().toUpperCase();
+    if (!code) {
+      showToast("Lütfen bir çiftlik kodu girin.", true);
+      return;
+    }
+    try {
+      const { data } = await apiRequest(`/api/farms/lookup/${encodeURIComponent(code)}`);
+      await switchToFarm(data.code);
+      showToast(`${data.code} çiftliği açıldı.`);
+    } catch (err) {
+      showToast(err.message || "Çiftlik kodu bulunamadı.", true);
+    }
+  });
+
+  document.getElementById("switchToDemoFarmBtn")?.addEventListener("click", async () => {
+    await switchToFarm("DEMO");
+    showToast("Örnek Çiftlik (Demo) açıldı.");
+  });
+
+  document.getElementById("resetMyFarmBtn")?.addEventListener("click", async () => {
+    if (!confirm("Bu çiftlikteki tüm deneme hayvanları ve kayıtları silip sıfırdan boş başlatmak istediğinize emin misiniz?")) return;
+    try {
+      await apiRequest("/api/farms/reset", { method: "POST" });
+      await switchToFarm(getActiveFarmCode());
+      showToast("Çiftliğiniz temizlendi; sıfırdan başlayabilirsiniz.");
+    } catch (err) {
+      showToast(err.message || "Sıfırlama başarısız.", true);
+    }
+  });
+
+  document.getElementById("emptyAddAnimalBtn")?.addEventListener("click", () => {
+    openModal("newAnimalModal");
+  });
+
+  document.getElementById("emptyLoadDemoBtn")?.addEventListener("click", async () => {
+    try {
+      await apiRequest("/api/farms/load-demo", { method: "POST" });
+      await Promise.all([loadDashboard(), syncPastureHerd()]);
+      showToast("Öğrenmek için örnek hayvanlar yüklendi!");
+    } catch (err) {
+      showToast(err.message || "Örnek veri yüklenemedi.", true);
+    }
+  });
+}
 
 async function submitReproductionPayload(payload, formEl) {
   try {

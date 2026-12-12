@@ -8,9 +8,19 @@ class FeedInventory(db.Model):
     """İşletmedeki yem kalemlerinin stok, tüketim ve birim fiyat takibi."""
 
     __tablename__ = "feed_inventory"
+    __table_args__ = (
+        db.UniqueConstraint("farm_id", "feed_name", name="uq_feed_farm_name"),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
-    feed_name = db.Column(db.String(80), nullable=False, unique=True)
+    farm_id = db.Column(
+        db.Integer,
+        db.ForeignKey("farms.id", ondelete="CASCADE"),
+        nullable=False,
+        default=1,
+        index=True,
+    )
+    feed_name = db.Column(db.String(80), nullable=False)
     current_stock_kg = db.Column(db.Float, nullable=False, default=0.0)
     daily_consumption_kg = db.Column(db.Float, nullable=False, default=0.0)
     unit_price_per_kg = db.Column(db.Float, nullable=False, default=0.0)
@@ -42,9 +52,20 @@ class FeedInventory(db.Model):
 
 
 class AppSetting(db.Model):
-    """Süt litre fiyatı gibi basit işletme ayarları."""
+    """Süt litre fiyatı ve bot ayarları gibi çiftlik bazlı işletme ayarları."""
 
     __tablename__ = "app_settings"
+    __table_args__ = (
+        db.UniqueConstraint("farm_id", "key", name="uq_setting_farm_key"),
+    )
 
-    key = db.Column(db.String(64), primary_key=True)
+    id = db.Column(db.Integer, primary_key=True)
+    farm_id = db.Column(
+        db.Integer,
+        db.ForeignKey("farms.id", ondelete="CASCADE"),
+        nullable=False,
+        default=1,
+        index=True,
+    )
+    key = db.Column(db.String(64), nullable=False, index=True)
     value = db.Column(db.String(255), nullable=False)
