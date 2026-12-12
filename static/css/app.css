@@ -509,10 +509,12 @@ body.pasture-fullscreen #pastureBgLayer {
 .container .filter-pills,
 .container .tabs,
 .container .tab-panel,
+.container .wa-chat-shell,
 .container #animalsListContainer,
 .container #animalProfileContainer,
 .container #view-bulk,
-.container #view-milk-feed {
+.container #view-milk-feed,
+.container #view-whatsapp {
   pointer-events: auto;
 }
 
