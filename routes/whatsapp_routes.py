@@ -46,6 +46,12 @@ def receive_whatsapp_webhook():
         for entry in entries:
             for change in entry.get("changes", []):
                 value = change.get("value", {})
+                for st in value.get("statuses", []):
+                    if st.get("status") == "failed":
+                        print(
+                            f"[WA_DELIVERY_FAILED] recipient={st.get('recipient_id')} errors={st.get('errors')}",
+                            flush=True,
+                        )
                 for msg in value.get("messages", []):
                     sender = msg.get("from", "wa_user")
                     text = (msg.get("text") or {}).get("body", "")
