@@ -35,6 +35,19 @@ class WhatsAppBotTestCase(unittest.TestCase):
             db.drop_all()
         self.temp_dir.cleanup()
 
+    def test_herd_status_counts_and_pregnancy_are_separate(self):
+        for period in ("daily", "weekly", "monthly"):
+            text = self.client.get("/api/whatsapp/report?period=" + period).get_json()["report_text"]
+            herd, pregnancy = text.split("🤰", 1)
+            self.assertIn("toplam 10 hayvan", herd)
+            rows = [line for line in herd.splitlines() if line.startswith("•")]
+            self.assertEqual(sum(int(line.split()[1]) for line in rows), 10)
+            self.assertEqual(rows, [
+                "• 5 sağmal inek", "• 1 kuru inek", "• 1 gebe olarak kayıtlı hayvan",
+                "• 1 düve", "• 1 buzağı", "• 1 besi hayvanı",
+            ])
+            self.assertIn("2 tanesi gebe:* Sarıkız, Kınalı", pregnancy)
+
     def test_daily_report_in_plain_turkish(self):
         self.client.post("/api/whatsapp/message", json={"message": "Sabah 65 akşam 60 litre süt"})
         for message in ("Bugünkü rapor", "Günlük rapor", "Bugünün süt raporu"):

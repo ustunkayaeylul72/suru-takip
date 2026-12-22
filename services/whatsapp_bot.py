@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections import Counter
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -32,7 +33,7 @@ from services.rules_engine import (
     calculate_feed_profitability_summary,
     check_inbreeding_risk,
     compute_withdrawal_end_date,
-    count_pregnant_animals,
+    is_pregnant,
     create_calf_and_task_chain,
     evaluate_milk_anomaly,
     get_all_active_withdrawals,
@@ -244,18 +245,32 @@ def build_whatsapp_report(period: str = "weekly", farm_id: int | None = None) ->
         "monthly": (30, "AYLIK SÜRÜ RAPORU"),
     }.get(period, (7, "HAFTALIK SÜRÜ RAPORU"))
     start = today - timedelta(days=days - 1)
-    animals = Animal.query.filter_by(farm_id=fid)
-    milking = animals.filter_by(status="Sağmal").count()
-    calves = animals.filter_by(status="Buzağı").count()
-    pregnant = count_pregnant_animals(farm_id=fid)
+    animals = Animal.query.filter_by(farm_id=fid).order_by(Animal.ear_tag).all()
+    counts = Counter(animal.status for animal in animals)
+    pregnant = [a.name or a.ear_tag for a in animals if is_pregnant(a)]
     dates = today.strftime("%d.%m.%Y")
     if days > 1:
         dates = f"{start:%d.%m.%Y} – {dates} (son {days} gün)"
     lines = [
         f"📊 *{title}*", dates, "",
-        f"🐄 Sürüde {animals.count()} hayvan var.",
-        f"Sağmal: {milking} · Gebe: {pregnant} · Buzağı: {calves}",
+        f"🐄 *Süründe toplam {len(animals)} hayvan var.*",
     ]
+    labels = {
+        "Sağmal": "sağmal inek", "Kuru": "kuru inek",
+        "Gebe": "gebe olarak kayıtlı hayvan", "Düve": "düve",
+        "Buzağı": "buzağı", "Besi": "besi hayvanı",
+    }
+    for status in [*labels, *sorted(counts.keys() - labels.keys())]:
+        if counts[status]:
+            lines.append(f"• {counts[status]} {labels.get(status, status.lower())}")
+    if pregnant:
+        names = ", ".join(pregnant[:10])
+        if len(pregnant) > 10:
+            names += f" ve {len(pregnant) - 10} hayvan daha"
+        lines.append(f"🤰 *Bu hayvanlardan {len(pregnant)} tanesi gebe:* {names}.")
+    else:
+        lines.append("Gebe görünen hayvan yok.")
+    lines.append("")
     # Aynı günün tank toplamı tekrar girildiyse son kaydı kullan.
     records = MilkRecord.query.filter(
         MilkRecord.farm_id == fid,

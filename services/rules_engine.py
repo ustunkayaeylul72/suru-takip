@@ -625,28 +625,20 @@ def calculate_feed_profitability_summary(farm_id: int | None = None) -> dict:
     }
 
 
+def is_pregnant(animal: Animal) -> bool:
+    """Üreme kayıtları en yeniden eskiye sıralıdır."""
+    if animal.status == "Gebe":
+        return True
+    if animal.status not in ("Sağmal", "Kuru"):
+        return False
+    for event in animal.reproduction_events:
+        if event.event_type == "Doğum":
+            return False
+        if event.event_type == "Gebelik Muayenesi" and event.result in ("Gebe", "Boş"):
+            return event.result == "Gebe"
+    return False
+
+
 def count_pregnant_animals(farm_id: int | None = None) -> int:
-    """Statüsü 'Gebe' olan veya aktif gebeliği doğrulanmış hayvan sayısını döndürür."""
-    fid = resolve_farm_id(farm_id)
-    animals = Animal.query.filter_by(farm_id=fid).all()
-    pregnant_count = 0
-    for animal in animals:
-        if animal.status == "Gebe":
-            pregnant_count += 1
-            continue
-        if animal.status in ("Sağmal", "Kuru"):
-            # Son doğum sonrası Gebe sonucu varsa gebe sayılır
-            last_calving = next(
-                (e for e in animal.reproduction_events if e.event_type == "Doğum"),
-                None,
-            )
-            cutoff = last_calving.event_date if last_calving else date(1900, 1, 1)
-            confirmed_preg = any(
-                e.event_type == "Gebelik Muayenesi"
-                and e.result == "Gebe"
-                and e.event_date >= cutoff
-                for e in animal.reproduction_events
-            )
-            if confirmed_preg:
-                pregnant_count += 1
-    return pregnant_count
+    animals = Animal.query.filter_by(farm_id=resolve_farm_id(farm_id))
+    return sum(is_pregnant(animal) for animal in animals)
