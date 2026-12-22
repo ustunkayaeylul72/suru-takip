@@ -2,7 +2,7 @@
  * Akıllı Sürü Takip ve Karar Destek Sistemi - Ön Yüz Uygulama Kontrolcüsü
  */
 function herdLabel(animal) {
-  return (animal.herd_group || animal.status) + (animal.pregnant ? " · Gebe" : "");
+  return (animal.herd_group || animal.status) + (animal.herd_group && animal.status === "Besi" ? " · Besi" : "") + (animal.pregnant ? " · Gebe" : "");
 }
 
 const AppState = {

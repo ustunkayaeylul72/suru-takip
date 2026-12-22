@@ -16,6 +16,7 @@ from collections import Counter
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
+from services.reminders import local_now
 from models import (
     Animal,
     AppSetting,
@@ -238,7 +239,7 @@ def _quantity(value):
 def build_whatsapp_report(period: str = "weekly", farm_id: int | None = None) -> str:
     """Bugün dahil son 1, 7 veya 30 günün sütü ve bugünün işleri."""
     fid = resolve_farm_id(farm_id)
-    today = date.today()
+    today = local_now().date()
     days, title = {
         "daily": (1, "BUGÜNÜN SÜRÜ RAPORU"),
         "weekly": (7, "HAFTALIK SÜRÜ RAPORU"),
@@ -258,11 +259,14 @@ def build_whatsapp_report(period: str = "weekly", farm_id: int | None = None) ->
     labels = {
         "Sağmal": "sağmal inek", "Kuru": "kuru inek",
         "Dana": "dana", "Düve": "düve",
-        "Buzağı": "buzağı", "Besi": "besi hayvanı",
+        "Buzağı": "buzağı", "Tosun": "tosun",
     }
     for status in [*labels, *sorted(counts.keys() - labels.keys())]:
         if counts[status]:
             lines.append(f"• {counts[status]} {labels.get(status, status.lower())}")
+    fattening = [a.name or a.ear_tag for a in animals if a.status == "Besi"]
+    if fattening:
+        lines.append(f"🌾 Bu hayvanlardan {len(fattening)} tanesi beside: " + ", ".join(fattening[:10]))
     if pregnant:
         names = ", ".join(pregnant[:10])
         if len(pregnant) > 10:
@@ -691,7 +695,7 @@ def _handle_add_animal_message(
 
 
 def _handle_milk_message(session: WhatsAppSession, raw: str, norm: str, payload: dict | None = None) -> dict:
-    today = date.today()
+    today = local_now().date()
     fid = session.farm_id
     animal = _find_animal_in_text(raw, farm_id=fid)
 

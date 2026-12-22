@@ -12,6 +12,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from flask import Flask
 
 from models import Farm, FarmTelegramBinding, WhatsAppMessageLog, db
+from services.reminders import tick
 from services.farm_service import get_or_create_demo_farm
 from services.whatsapp_bot import build_whatsapp_report, get_whatsapp_settings
 
@@ -79,7 +80,7 @@ def register_telegram_webhook(webhook_url: str, secret_token: str = "") -> dict:
         return {"ok": False, "description": str(exc)}
 
 
-def send_whatsapp_cloud_message(to_phone: str, message_text: str) -> bool:
+def send_whatsapp_cloud_message(to_phone: str, message_text: str, template=None) -> bool:
     """Meta WhatsApp Cloud API üzerinden belirtilen telefona mesaj gönderir."""
     token = os.environ.get("WA_ACCESS_TOKEN", "").strip()
     phone_id = os.environ.get("WA_PHONE_NUMBER_ID", "").strip()
@@ -96,8 +97,12 @@ def send_whatsapp_cloud_message(to_phone: str, message_text: str) -> bool:
             json={
                 "messaging_product": "whatsapp",
                 "to": clean_phone,
-                "type": "text",
-                "text": {"body": message_text[:4000]},
+                **({"type": "template", "template": {
+                    "name": template, "language": {"code": "tr"},
+                    "components": [{"type": "body", "parameters": [
+                        {"type": "text", "text": " ".join(message_text.split())[:900]}
+                    ]}]
+                }} if template else {"type": "text", "text": {"body": message_text[:4000]}}),
             },
             timeout=8,
         )
@@ -207,5 +212,11 @@ def init_whatsapp_scheduler(app: Flask) -> None:
             run_scheduled_whatsapp_report_job()
 
     scheduler.add_job(_job, trigger="cron", hour=20, minute=0, id="wa_auto_report")
+    def _reminders():
+        with app.app_context():
+            tick()
+
+    scheduler.add_job(_reminders, trigger="cron", minute="*", second=0,
+                      coalesce=True, max_instances=1, misfire_grace_time=55, id="wa_reminders")
     scheduler.start()
     _scheduler = scheduler

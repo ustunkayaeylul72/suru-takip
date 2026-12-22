@@ -43,7 +43,7 @@ class WhatsAppBotTestCase(unittest.TestCase):
             rows = [line for line in herd.splitlines() if line.startswith("•")]
             self.assertEqual(sum(int(line.split()[1]) for line in rows), 10)
             self.assertEqual(rows, [
-                "• 5 sağmal inek", "• 1 kuru inek", "• 2 düve", "• 1 buzağı", "• 1 besi hayvanı",
+                "• 5 sağmal inek", "• 1 kuru inek", "• 2 düve", "• 1 buzağı", "• 1 tosun",
             ])
             self.assertIn("2 tanesi gebe:* Sarıkız, Kınalı", pregnancy)
 
@@ -55,6 +55,100 @@ class WhatsAppBotTestCase(unittest.TestCase):
             self.assertIsNotNone(a, response.get_json())
             self.assertEqual(a.birth_date, date(2020, 2, 1))
             self.assertTrue(a.matches_group("Düve"))
+
+    def webhook(self, text):
+        body = {"entry": [{"changes": [{"value": {"messages": [
+            {"from": "905551112233", "text": {"body": text}}
+        ]}}]}]}
+        with patch("routes.whatsapp_routes._send_via_meta_cloud_api"):
+            result = self.client.post("/api/whatsapp/webhook", json=body)
+        return result.get_json()["replies"][0]["reply"]
+
+    def setup_phone(self):
+        with self.app.app_context():
+            save_whatsapp_settings({"phone_number": "905551112233"})
+            db.session.commit()
+
+    @patch("services.whatsapp_scheduler.send_whatsapp_cloud_message", return_value=True)
+    def test_custom_reminder_schedule_and_no_duplicates(self, send):
+        from services.reminders import tick, local_now
+        self.setup_phone()
+        self.assertIn("10:00", self.webhook("Merhaba"))
+        self.assertIn("11:00", self.webhook("Sabah 10 değil 11"))
+        now = local_now().replace(minute=0, second=0)
+        with self.app.app_context():
+            self.assertFalse(MilkRecord.query.filter_by(record_date=now.date()).first())
+            tick(now.replace(hour=10))
+            send.assert_not_called()
+            tick(now.replace(hour=11))
+            tick(now.replace(hour=11, minute=1))
+            send.assert_called_once()
+        self.webhook("Sabah 65 litre")
+        with self.app.app_context():
+            tick(now.replace(hour=20))
+            self.assertIn("65 litre", send.call_args.args[1])
+        self.webhook("Akşam 55 litre")
+        with self.app.app_context():
+            tick(now.replace(hour=21))
+            self.assertEqual(send.call_count, 2)
+            self.assertEqual(MilkRecord.query.filter_by(record_date=now.date()).one().total_liters, 120)
+
+    @patch("services.whatsapp_scheduler.send_whatsapp_cloud_message", return_value=True)
+    def test_no_consent_and_opt_out(self, send):
+        from services.reminders import tick, local_now
+        self.setup_phone()
+        self.webhook("Merhaba")
+        now = local_now().replace(minute=0, second=0)
+        with self.app.app_context():
+            tick(now.replace(hour=10))
+            send.assert_not_called()
+        self.assertIn("açık", self.webhook("Evet"))
+        self.assertIn("arasında", self.webhook("Sabah 28 olsun"))
+        with self.app.app_context():
+            tick(now.replace(hour=21))
+            send.assert_called_once()
+        self.webhook("Hatırlatmaları kapat")
+        with self.app.app_context():
+            tick(now.replace(hour=20))
+            send.assert_called_once()
+
+    @patch("services.whatsapp_scheduler.send_whatsapp_cloud_message", return_value=True)
+    def test_total_suppresses_reminders_and_template_required(self, send):
+        from services.reminders import tick, local_now
+        self.setup_phone()
+        self.webhook("Merhaba")
+        self.webhook("Evet")
+        self.webhook("125 litre süt")
+        now = local_now().replace(minute=0, second=0)
+        with self.app.app_context(), patch.dict("os.environ", {"WA_REMINDER_TEMPLATE": ""}):
+            for hour in (10, 20, 21):
+                tick(now.replace(hour=hour))
+            tick(now.replace(hour=10) + timedelta(days=2))
+            send.assert_not_called()
+            with patch.dict("os.environ", {"WA_REMINDER_TEMPLATE": "test_reminder"}):
+                tick(now.replace(hour=20) + timedelta(days=2))
+                self.assertEqual(send.call_args.kwargs["template"], "test_reminder")
+
+    def test_task_alerts(self):
+        from services.reminders import local_now, alerts_text
+        self.setup_phone()
+        self.webhook("Merhaba")
+        self.webhook("Evet")
+        self.assertIn("açık", self.webhook("Uyarıları aç"))
+        day = local_now().date() + timedelta(days=1)
+        for _ in range(2):
+            self.webhook(f"Aşı planla Sarıkız {day:%d.%m.%Y}")
+        with self.app.app_context():
+            self.assertEqual(alerts_text(1, local_now().date()).count("Sarıkız · Aşı"), 1)
+
+    def test_besi_has_separate_age_group(self):
+        with self.app.app_context():
+            a = Animal.query.filter_by(name="Paşa").one()
+            self.assertTrue(a.matches_group("Besi"))
+            self.assertTrue(a.matches_group("Tosun"))
+            a.birth_date = date.today() - timedelta(days=245)
+            self.assertTrue(a.matches_group("Dana"))
+            self.assertTrue(a.matches_group("Besi"))
 
     def test_bag_units(self):
         def send(message):
@@ -91,7 +185,7 @@ class WhatsAppBotTestCase(unittest.TestCase):
         ]:
             self.assertEqual(a.group_on(day), expected)
         a.gender = "Erkek"
-        self.assertEqual(a.group_on(date(2025, 8, 31)), "Erkek sığır")
+        self.assertEqual(a.group_on(date(2025, 8, 31)), "Tosun")
 
     def test_pregnant_heifer(self):
         with self.app.app_context():

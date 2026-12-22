@@ -81,7 +81,7 @@ class Animal(db.Model):
 
     def group_on(self, today):
         """Kayıtlı işletme durumunu koruyarak sürüde tek gruba yerleştir."""
-        if self.status in ("Sağmal", "Kuru", "Besi"):
+        if self.status in ("Sağmal", "Kuru"):
             return self.status
         if self.gender == "Dişi" and any(
             e.event_type == "Doğum" and e.event_date <= today
@@ -93,7 +93,7 @@ class Animal(db.Model):
             return "Buzağı"
         if months < 12:
             return "Dana"
-        return "Düve" if self.gender == "Dişi" else "Erkek sığır"
+        return "Düve" if self.gender == "Dişi" else "Tosun"
 
     @property
     def pregnant(self):
@@ -107,6 +107,8 @@ class Animal(db.Model):
         return self.status == "Gebe"
 
     def matches_group(self, group):
+        if group == "Besi":
+            return self.status == "Besi"
         return self.pregnant if group == "Gebe" else self.group_on(date.today()) == group
 
     @property

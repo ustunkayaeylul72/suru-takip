@@ -1,6 +1,9 @@
 """WhatsApp Grup Botu, Meta Cloud API Webhook ve Haftalık/Aylık Rapor Rotaları."""
 
 import os
+import time
+from services.reminders import handle_contact
+from services.whatsapp_bot import _norm
 import re
 from urllib.parse import quote
 
@@ -85,12 +88,20 @@ def receive_whatsapp_webhook():
                     sender = msg.get("from", "wa_user")
                     text = (msg.get("text") or {}).get("body", "")
                     if text:
-                        res = process_whatsapp_message(
-                            text,
-                            sender_key=sender,
-                            group_name=settings["group_name"],
-                            farm_id=farm.id,
-                        )
+                        def process():
+                            return process_whatsapp_message(text, sender_key=sender,
+                                group_name=settings["group_name"], farm_id=farm.id)
+
+                        target = re.sub(r"\D", "", settings["phone_number"])
+                        if target and sender == target:
+                            now = int(time.time())
+                            stamp = str(msg.get("timestamp", ""))
+                            contact = min(int(stamp), now) if stamp.isdigit() else now
+                            res = handle_contact(farm.id, sender, _norm(text), contact, process)
+                        elif "hatirlat" in _norm(text) or _norm(text).startswith(("asi planla", "uyarilari ")) or re.search(r"(sabah|aksam).*\b(degil|olsun)", _norm(text)):
+                            res = {"reply": "Önce çiftliğin WhatsApp ayarlarında alıcı numaranı ülke koduyla kaydet."}
+                        else:
+                            res = process()
                         _send_via_meta_cloud_api(sender, res["reply"])
                         replies.append(res)
         return jsonify({"status": "ok", "processed": len(replies), "replies": replies}), 200
