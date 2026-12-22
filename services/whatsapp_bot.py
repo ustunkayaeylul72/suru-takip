@@ -2,7 +2,7 @@
 
 Kullanıcının WhatsApp grubuna (örn. 'Süt Takibi') yazdığı serbest metin mesajlarını
 ayrıştırır; süt, doğum/buzağı, üreme/tohumlama, yem stok, sağlık/arınma ve
-haftalık/aylık rapor işlemlerini doğrudan veritabanına işler. Eksik bilgi varsa
+günlük/haftalık/aylık rapor işlemlerini doğrudan veritabanına işler. Eksik bilgi varsa
 (örn. yeni doğan buzağının küpe/isim/cinsiyeti veya anne adı) oturumu açık tutar ve
 WhatsApp üzerinden karşılıklı soru sorarak tamamlar.
 """
@@ -13,6 +13,7 @@ import json
 import os
 import re
 from datetime import date, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
 from models import (
     Animal,
@@ -226,73 +227,113 @@ def remember_telegram_chat_id(chat_id: str, farm_id: int | None = None) -> None:
         db.session.commit()
 
 
+REPORT_NAMES = {"daily": "Günlük", "weekly": "Haftalık", "monthly": "Aylık"}
+
+
+def _quantity(value):
+    return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
 def build_whatsapp_report(period: str = "weekly", farm_id: int | None = None) -> str:
-    """Haftalık veya aylık çiftlik süt/yem/sağlık özet raporu üretir."""
+    """Bugün dahil son 1, 7 veya 30 günün sütü ve bugünün işleri."""
     fid = resolve_farm_id(farm_id)
     today = date.today()
-    days = 30 if period == "monthly" else 7
-    title = "AYLIK SÜRÜ RAPORU (Son 30 Gün)" if period == "monthly" else "HAFTALIK SÜRÜ RAPORU (Son 7 Gün)"
-    cutoff = today - timedelta(days=days)
-
-    total_animals = Animal.query.filter_by(farm_id=fid).count()
-    milking = Animal.query.filter_by(farm_id=fid, status="Sağmal").count()
-    calves = Animal.query.filter_by(farm_id=fid, status="Buzağı").count()
+    days, title = {
+        "daily": (1, "BUGÜNÜN SÜRÜ RAPORU"),
+        "weekly": (7, "HAFTALIK SÜRÜ RAPORU"),
+        "monthly": (30, "AYLIK SÜRÜ RAPORU"),
+    }.get(period, (7, "HAFTALIK SÜRÜ RAPORU"))
+    start = today - timedelta(days=days - 1)
+    animals = Animal.query.filter_by(farm_id=fid)
+    milking = animals.filter_by(status="Sağmal").count()
+    calves = animals.filter_by(status="Buzağı").count()
     pregnant = count_pregnant_animals(farm_id=fid)
-
-    tank_records = (
-        MilkRecord.query.filter(
-            MilkRecord.farm_id == fid,
-            MilkRecord.record_scope == "Sürü Tank Toplamı",
-            MilkRecord.record_date >= cutoff,
-        )
-        .order_by(MilkRecord.record_date.desc())
-        .all()
-    )
-    total_milk = sum(r.total_liters for r in tank_records)
-    avg_daily = (total_milk / len(tank_records)) if tank_records else 0.0
-    avg_per_cow = (
-        sum(r.avg_per_animal for r in tank_records) / len(tank_records)
-        if tank_records
-        else 0.0
-    )
+    dates = today.strftime("%d.%m.%Y")
+    if days > 1:
+        dates = f"{start:%d.%m.%Y} – {dates} (son {days} gün)"
+    lines = [
+        f"📊 *{title}*", dates, "",
+        f"🐄 Sürüde {animals.count()} hayvan var.",
+        f"Sağmal: {milking} · Gebe: {pregnant} · Buzağı: {calves}",
+    ]
+    # Aynı günün tank toplamı tekrar girildiyse son kaydı kullan.
+    records = MilkRecord.query.filter(
+        MilkRecord.farm_id == fid,
+        MilkRecord.record_scope == "Sürü Tank Toplamı",
+        MilkRecord.record_date.between(start, today),
+    ).order_by(MilkRecord.id.asc())
+    by_day = {r.record_date: r for r in records}
+    current = by_day.get(today)
+    if days > 1:
+        if by_day:
+            total = sum(r.total_liters for r in by_day.values())
+            lines.extend([
+                f"🥛 Son {days} günde {len(by_day)} günlük süt kaydı var.",
+                f"Toplam {_quantity(total)} litre süt kaydedildi.",
+                f"Kayıtlı günlerde ortalama {_quantity(total / len(by_day))} litre.",
+            ])
+            if all(r.active_milking_count for r in by_day.values()):
+                count = sum(r.active_milking_count for r in by_day.values())
+                lines.append(f"Bu günlerde inek başına günlük ortalama {_quantity(total / count)} litre.")
+        else:
+            lines.append(f"🥛 Son {days} günde süt kaydı yok.")
 
     prof = calculate_feed_profitability_summary(farm_id=fid)
-    withdrawals = get_all_active_withdrawals(ref_date=today, farm_id=fid)
-    open_tasks = (
-        AutomatedTask.query.join(Animal)
-        .filter(
-            Animal.farm_id == fid,
-            AutomatedTask.is_completed.is_(False),
-            AutomatedTask.due_date <= today + timedelta(days=3),
-        )
-        .order_by(AutomatedTask.due_date.asc())
-        .limit(5)
-        .all()
-    )
+    cost = Decimal(str(prof["daily_feed_cost_tl"]))
+    if current is None:
+        lines.append("🥛 Bugün süt kaydı yok. Süt geliri hesaplanamadı.")
+    else:
+        lines.append(f"🥛 Bugün toplam *{_quantity(current.total_liters)} litre* süt kaydedildi.")
+        morning, evening = current.morning_liters, current.evening_liters
+        if morning > 0 and evening > 0 and round(morning + evening, 2) == round(current.total_liters, 2):
+            lines.append(f"Sabah {_quantity(morning)} litre, akşam {_quantity(evening)} litre.")
+        if current.active_milking_count:
+            lines.append(f"Sağmal inek başına {_quantity(current.total_liters / current.active_milking_count)} litre.")
+    lines.append(f"🌾 Bugünkü tahmini yem gideri: {_quantity(cost)} TL.")
+    if current is not None:
+        price = Decimal(str(prof["milk_price_per_liter"]))
+        if price > 0:
+            revenue = (Decimal(str(current.total_liters)) * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            lines.append(f"💰 Bugünkü tahmini süt geliri: {_quantity(revenue)} TL.")
+            diff = revenue - cost
+            if diff > 0:
+                lines.append(f"Yem giderini çıkarınca {_quantity(diff)} TL kalıyor.")
+            elif diff < 0:
+                lines.append(f"Yem gideri süt gelirinden {_quantity(-diff)} TL fazla.")
+            else:
+                lines.append("Süt geliri yem giderini tam karşılıyor.")
+            lines.append("Diğer masraflar bu hesaba dahil değil.")
+        else:
+            lines.append("Litre fiyatı eksik. Süt geliri hesaplanamadı.")
 
-    lines = [
-        f"📊 *{title}*",
-        f"📅 Tarih: {today.isoformat()}",
-        "",
-        f"🐄 *Sürü:* {total_animals} hayvan ({milking} sağmal, {pregnant} gebe, {calves} buzağı)",
-        f"🥛 *Süt ({len(tank_records)} kayıt):* Toplam {total_milk:.1f} L · Günlük ort. {avg_daily:.1f} L · Hayvan başı {avg_per_cow:.1f} L",
-        f"💰 *Günlük Kârlılık:* Süt {prof['daily_milk_revenue_tl']:.0f} TL - Yem {prof['daily_feed_cost_tl']:.0f} TL = *Brüt {prof['daily_gross_margin_tl']:.0f} TL*",
-    ]
+    for w in get_all_active_withdrawals(ref_date=today, farm_id=fid):
+        lines.append(f"🚫 {w['ear_tag']}: Sütü tanka katmayın. Bekleme süresi: {w['remaining_days']} gün.")
+    for feed in prof["low_stock_feeds"]:
+        left = feed["estimated_days_left"]
+        if left == 0:
+            lines.append(f"🌾 {feed['feed_name']}: Stok sıfıra yakın. Kontrol edin.")
+        elif left is not None:
+            lines.append(f"🌾 {feed['feed_name']}: Bu hızla yaklaşık {_quantity(left)} gün yeter.")
 
-    if withdrawals:
-        tags = ", ".join(f"{w['ear_tag']} ({w['remaining_days']}g)" for w in withdrawals)
-        lines.append(f"🚫 *Süt Arınma Kilidi:* {tags}")
-    if prof["low_stock_feeds"]:
-        low_names = ", ".join(
-            f"{f['feed_name']} ({f['estimated_days_left']}g)" for f in prof["low_stock_feeds"]
-        )
-        lines.append(f"🌾 *Kritik Yem Stoğu:* {low_names}")
-    if open_tasks:
-        lines.append("")
-        lines.append("⏰ *Yaklaşan Görevler:*")
-        for t in open_tasks:
-            lines.append(f"• {t.due_date.isoformat()} — {t.animal.ear_tag}: {t.task_type}")
-
+    tasks = AutomatedTask.query.join(Animal).filter(
+        Animal.farm_id == fid, AutomatedTask.is_completed.is_(False),
+    ).order_by(AutomatedTask.due_date, AutomatedTask.id)
+    due = AutomatedTask.due_date
+    for label, condition in (
+        ("Geciken işler", due < today),
+        ("Bugün yapılacaklar", due == today),
+        ("Önümüzdeki 3 gün", due.between(today + timedelta(days=1), today + timedelta(days=3))),
+    ):
+        group = tasks.filter(condition)
+        selected = group.limit(5).all()
+        if selected:
+            lines.extend(["", f"⏰ *{label}*"])
+            for task in selected:
+                lines.append(f"• {task.due_date:%d.%m.%Y} · {task.animal.ear_tag}: {task.task_type}")
+            if len(selected) == 5:
+                extra = group.count() - 5
+                if extra:
+                    lines.append(f"{extra} iş daha var. Uygulamadan bakabilirsiniz.")
     return "\n".join(lines)
 
 
@@ -432,15 +473,20 @@ def _continue_pending_session(session: WhatsAppSession, raw: str, norm: str) -> 
 
 def _dispatch_new_message(session: WhatsAppSession, raw: str, norm: str) -> dict:
     # Rapor isteği
-    if any(k in norm for k in ("rapor", "ozet", "durum ne", "haftalik", "aylik")) and not any(
-        k in norm for k in ("dogum", "dogurdu", "tohum", "sut", "yonca", "silaj", "yem")
-    ):
-        period = "monthly" if "aylik" in norm else "weekly"
+    explicit_report = re.search(r"\b(rapor|ozet)", norm)
+    general_summary = re.search(r"\b(durum ne|haftalik|aylik)\b", norm)
+    record_topic = re.search(r"\b(dogum|dogurdu|tohum|sut|yonca|silaj|yem)", norm)
+    if explicit_report or (general_summary and not record_topic):
+        period = "weekly"
+        if "aylik" in norm:
+            period = "monthly"
+        elif "haftalik" not in norm and re.search(r"\b(bugun\w*|gunluk|bu gun\w*)\b", norm):
+            period = "daily"
         report = build_whatsapp_report(period, farm_id=session.farm_id)
         return {
             "reply": report,
             "intent": f"report_{period}",
-            "action_summary": f"{'Aylık' if period == 'monthly' else 'Haftalık'} rapor oluşturuldu",
+            "action_summary": f"{REPORT_NAMES[period]} rapor oluşturuldu",
             "data_changed": False,
         }
 
@@ -491,7 +537,7 @@ def _dispatch_new_message(session: WhatsAppSession, raw: str, norm: str) -> dict
             "• *Üreme:* `Fındık tohumlandı BOGA-HOL-950` veya `Papatya kuruya çıktı`\n"
             "• *Yem:* `Yonca 500 kg geldi` veya `Süt yemi 900 kg kaldı`\n"
             "• *Sağlık:* `Karagöz mastitis tedavisi 5 gün arınma`\n"
-            "• *Rapor:* `Haftalık rapor` veya `Aylık rapor`"
+            "• *Rapor:* `Günlük rapor`, `Haftalık rapor` veya `Aylık rapor`"
         ),
         "intent": "help",
         "data_changed": False,

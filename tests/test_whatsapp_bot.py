@@ -2,7 +2,7 @@
 
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import patch
 
 from app import create_app
@@ -34,6 +34,68 @@ class WhatsAppBotTestCase(unittest.TestCase):
             db.session.remove()
             db.drop_all()
         self.temp_dir.cleanup()
+
+    def test_daily_report_in_plain_turkish(self):
+        self.client.post("/api/whatsapp/message", json={"message": "Sabah 65 akşam 60 litre süt"})
+        for message in ("Bugünkü rapor", "Günlük rapor", "Bugünün süt raporu"):
+            result = self.client.post("/api/whatsapp/message", json={"message": message}).get_json()
+            self.assertEqual(result["intent"], "report_daily")
+            self.assertFalse(result["data_changed"])
+            self.assertIn("Sabah 65 litre, akşam 60 litre", result["reply"])
+            self.assertIn("125 litre", result["reply"])
+            self.assertIn("Sağmal inek başına 25 litre", result["reply"])
+
+    def test_total_only_has_no_invented_milking_times(self):
+        with self.app.app_context():
+            MilkRecord.query.delete()
+            db.session.add(MilkRecord(record_date=date.today(), total_liters=125,
+                                      farm_id=Animal.query.first().farm_id))
+            db.session.commit()
+        text = self.client.get("/api/whatsapp/report?period=daily").get_json()["report_text"]
+        self.assertIn("125 litre", text)
+        self.assertNotIn("Sabah 0", text)
+
+    def test_report_dates_and_missing_milk(self):
+        with self.app.app_context():
+            MilkRecord.query.delete()
+            fid = Animal.query.first().farm_id
+            for age, liters in [(30, 500), (29, 100), (7, 50), (6, 20), (1, 30), (-1, 800)]:
+                db.session.add(MilkRecord(record_date=date.today() - timedelta(days=age),
+                                          total_liters=liters, farm_id=fid))
+            db.session.commit()
+        for period, total in [("weekly", 50), ("monthly", 200), ("daily", None)]:
+            text = self.client.get("/api/whatsapp/report?period=" + period).get_json()["report_text"]
+            self.assertIn("Bugün süt kaydı yok", text)
+            self.assertNotIn("tahmini süt geliri", text)
+            if total:
+                self.assertIn(f"Toplam {total} litre", text)
+            if period == "weekly":
+                self.assertIn("ortalama 25 litre", text)
+
+    def test_overdue_tasks_do_not_hide_today_or_tomorrow(self):
+        with self.app.app_context():
+            AutomatedTask.query.delete()
+            animal_id = Animal.query.first().id
+            for n in range(-7, 5):
+                db.session.add(AutomatedTask(animal_id=animal_id, task_type=f"İş {n}",
+                                             due_date=date.today() + timedelta(days=n)))
+            db.session.commit()
+        text = self.client.get("/api/whatsapp/report?period=daily").get_json()["report_text"]
+        self.assertIn("2 iş daha var", text)
+        self.assertLess(text.index("Geciken işler"), text.index("İş -7"))
+        self.assertLess(text.index("Bugün yapılacaklar"), text.index("İş 0"))
+        self.assertLess(text.index("Önümüzdeki 3 gün"), text.index("İş 1"))
+        self.assertNotIn("İş 4", text)
+
+    @patch("services.whatsapp_bot.calculate_feed_profitability_summary")
+    def test_milk_income_and_feed_cost(self, summary):
+        summary.return_value = {"daily_feed_cost_tl": 2002.25, "milk_price_per_liter": 15.54,
+                                "low_stock_feeds": [{"feed_name": "Yonca", "estimated_days_left": 4.0}]}
+        self.client.post("/api/whatsapp/message", json={"message": "Sabah 65 akşam 60 litre süt"})
+        text = self.client.get("/api/whatsapp/report?period=daily").get_json()["report_text"]
+        self.assertIn("1942,5 TL", text)
+        self.assertIn("59,75 TL fazla", text)
+        self.assertIn("4 gün yeter", text)
 
     def test_milk_message_populates_milk_records(self):
         """WhatsApp mesajından günlük sabah/akşam tank sütü kaydı tabloya işlenmeli."""

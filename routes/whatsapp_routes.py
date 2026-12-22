@@ -25,6 +25,7 @@ from services.farm_service import (
 )
 from services.seed_data import seed_database_if_empty
 from services.whatsapp_bot import (
+    REPORT_NAMES,
     build_whatsapp_report,
     get_whatsapp_settings,
     process_whatsapp_message,
@@ -196,7 +197,7 @@ def whatsapp_config():
 
 @whatsapp_bp.route("/api/whatsapp/report", methods=["GET"])
 def get_whatsapp_report():
-    """Haftalık veya aylık çiftlik rapor metni ve paylaşım linki üretir."""
+    """Günlük, haftalık veya aylık çiftlik rapor metni ve paylaşım linki üretir."""
     farm = resolve_request_farm()
     if not farm:
         return jsonify({"error": "Geçersiz çiftlik kodu."}), 404
@@ -227,7 +228,7 @@ def post_whatsapp_report():
             direction="outgoing",
             message_text=text,
             parsed_intent=f"scheduled_report_{period}",
-            action_summary=f"{'Aylık' if period == 'monthly' else 'Haftalık'} rapor gönderildi",
+            action_summary=f"{REPORT_NAMES.get(period, REPORT_NAMES['weekly'])} rapor gönderildi",
         )
     )
     db.session.commit()
