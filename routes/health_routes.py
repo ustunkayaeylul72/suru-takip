@@ -105,7 +105,7 @@ def bulk_create_health_records():
     if animal_ids:
         animals = Animal.query.filter(Animal.farm_id == farm.id, Animal.id.in_(animal_ids)).all()
     elif target_status and target_status != "Tümü":
-        animals = Animal.query.filter_by(farm_id=farm.id, status=target_status).all()
+        animals = [a for a in Animal.query.filter_by(farm_id=farm.id) if a.matches_group(target_status)]
     else:
         animals = Animal.query.filter_by(farm_id=farm.id).all()
 

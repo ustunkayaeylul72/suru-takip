@@ -136,6 +136,7 @@
           <button class="pill" data-status="Sağmal">Sağmal</button>
           <button class="pill" data-status="Kuru">Kuru</button>
           <button class="pill" data-status="Gebe">Gebe</button>
+          <button class="pill" data-status="Dana">Dana</button>
           <button class="pill" data-status="Düve">Düve</button>
           <button class="pill" data-status="Buzağı">Buzağı</button>
           <button class="pill" data-status="Besi">Besi</button>
@@ -247,6 +248,8 @@
               <div>
                 <label class="field-label">Durum</label>
                 <select class="select" name="status">
+                  <option value="Otomatik">Otomatik (ilk doğuma kadar)</option>
+                  <option value="Dana">Dana</option>
                   <option value="Sağmal">Sağmal</option>
                   <option value="Kuru">Kuru</option>
                   <option value="Gebe">Gebe</option>
@@ -528,6 +531,7 @@
             <select class="select" id="bulkTargetStatus" name="target_status">
               <option value="Sağmal">Tüm Sağmallar</option>
               <option value="Buzağı">Tüm Buzağılar</option>
+              <option value="Dana">Tüm Danalar</option>
               <option value="Düve">Tüm Düveler</option>
               <option value="Kuru">Tüm Kuru İnekler</option>
               <option value="Gebe">Tüm Gebeler</option>
@@ -717,6 +721,8 @@
           <div>
             <label class="field-label">Durum</label>
             <select class="select" name="status">
+                  <option value="Otomatik">Otomatik (ilk doğuma kadar)</option>
+                  <option value="Dana">Dana</option>
               <option value="Sağmal">Sağmal</option>
               <option value="Düve">Düve</option>
               <option value="Gebe">Gebe</option>

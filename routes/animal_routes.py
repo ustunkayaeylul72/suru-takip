@@ -39,14 +39,14 @@ def list_animals():
                 Animal.breed.ilike(like_term),
             )
         )
-    if status:
-        query = query.filter(Animal.status == status)
     if score:
         query = query.filter(Animal.score_status == score)
 
     animals = query.order_by(Animal.ear_tag.asc()).all()
     result = []
     for a in animals:
+        if status and not a.matches_group(status):
+            continue
         item = a.to_dict()
         item["active_withdrawal"] = get_animal_active_withdrawal(a.id)
         result.append(item)
@@ -76,7 +76,7 @@ def create_animal():
         breed=(data.get("breed") or "Holstein").strip(),
         gender=(data.get("gender") or "Dişi").strip(),
         birth_date=birth_date,
-        status=(data.get("status") or "Sağmal").strip(),
+        status=(data.get("status") or "Otomatik").strip(),
         mother_ear_tag=(data.get("mother_ear_tag") or "").strip().upper() or None,
         father_ear_tag=(data.get("father_ear_tag") or "").strip().upper() or None,
         qr_code_data=f"SURUTAKIP:ANIMAL:{ear_tag}",

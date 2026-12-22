@@ -43,10 +43,39 @@ class WhatsAppBotTestCase(unittest.TestCase):
             rows = [line for line in herd.splitlines() if line.startswith("•")]
             self.assertEqual(sum(int(line.split()[1]) for line in rows), 10)
             self.assertEqual(rows, [
-                "• 5 sağmal inek", "• 1 kuru inek", "• 1 gebe olarak kayıtlı hayvan",
-                "• 1 düve", "• 1 buzağı", "• 1 besi hayvanı",
+                "• 5 sağmal inek", "• 1 kuru inek", "• 2 düve", "• 1 buzağı", "• 1 besi hayvanı",
             ])
             self.assertIn("2 tanesi gebe:* Sarıkız, Kınalı", pregnancy)
+
+    def test_dated_whatsapp_entry(self):
+        response = self.client.post("/api/whatsapp/message", json={
+            "message": "Yeni hayvan ekle TR-35-999999 Çiçek dişi 01.02.2020"})
+        with self.app.app_context():
+            a = Animal.query.filter_by(ear_tag="TR-35-999999").first()
+            self.assertIsNotNone(a, response.get_json())
+            self.assertEqual(a.birth_date, date(2020, 2, 1))
+            self.assertTrue(a.matches_group("Düve"))
+
+    def test_automatic_groups(self):
+        a = Animal(birth_date=date(2024, 8, 31), gender="Dişi", status="Buzağı")
+        for day, expected in [
+            (date(2025, 2, 27), "Buzağı"), (date(2025, 2, 28), "Dana"),
+            (date(2025, 8, 30), "Dana"), (date(2025, 8, 31), "Düve"),
+            (date(2027, 1, 1), "Düve"),
+        ]:
+            self.assertEqual(a.group_on(day), expected)
+        a.gender = "Erkek"
+        self.assertEqual(a.group_on(date(2025, 8, 31)), "Erkek sığır")
+
+    def test_pregnant_heifer(self):
+        with self.app.app_context():
+            a = Animal.query.filter_by(name="Kınalı").one()
+            self.assertTrue(a.matches_group("Düve"))
+            self.assertTrue(a.matches_group("Gebe"))
+            from models import ReproductionEvent
+            a.reproduction_events.insert(0, ReproductionEvent(event_type="Doğum", event_date=date.today()))
+            self.assertFalse(a.matches_group("Düve"))
+            self.assertFalse(a.matches_group("Gebe"))
 
     def test_daily_report_in_plain_turkish(self):
         self.client.post("/api/whatsapp/message", json={"message": "Sabah 65 akşam 60 litre süt"})

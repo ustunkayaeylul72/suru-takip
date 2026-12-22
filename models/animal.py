@@ -1,9 +1,10 @@
 """Hayvan (animals) veritabanı modeli."""
 
+from calendar import monthrange
 from datetime import date, datetime, timezone
 from models import db
 
-ANIMAL_STATUSES = ("Sağmal", "Kuru", "Gebe", "Düve", "Buzağı", "Besi")
+ANIMAL_STATUSES = ("Otomatik", "Dana", "Sağmal", "Kuru", "Gebe", "Düve", "Buzağı", "Besi")
 ANIMAL_GENDERS = ("Dişi", "Erkek")
 SCORE_STATUSES = ("Yeşil", "Sarı", "Kırmızı")
 
@@ -68,13 +69,45 @@ class Animal(db.Model):
     @property
     def age_months(self) -> int:
         """Doğum tarihine göre hayvanın yaklaşık ay cinsinden yaşını döndürür."""
-        today = date.today()
+        return self.months_on(date.today())
+
+    def months_on(self, today):
         months = (today.year - self.birth_date.year) * 12 + (
             today.month - self.birth_date.month
         )
-        if today.day < self.birth_date.day:
+        if today.day < min(self.birth_date.day, monthrange(today.year, today.month)[1]):
             months -= 1
         return max(0, months)
+
+    def group_on(self, today):
+        """Kayıtlı işletme durumunu koruyarak sürüde tek gruba yerleştir."""
+        if self.status in ("Sağmal", "Kuru", "Besi"):
+            return self.status
+        if self.gender == "Dişi" and any(
+            e.event_type == "Doğum" and e.event_date <= today
+            for e in self.reproduction_events
+        ):
+            return "İnek"
+        months = self.months_on(today)
+        if months < 6:
+            return "Buzağı"
+        if months < 12:
+            return "Dana"
+        return "Düve" if self.gender == "Dişi" else "Erkek sığır"
+
+    @property
+    def pregnant(self):
+        for event in self.reproduction_events:
+            if event.event_date > date.today():
+                continue
+            if event.event_type == "Doğum":
+                return False
+            if event.event_type == "Gebelik Muayenesi" and event.result in ("Gebe", "Boş"):
+                return event.result == "Gebe"
+        return self.status == "Gebe"
+
+    def matches_group(self, group):
+        return self.pregnant if group == "Gebe" else self.group_on(date.today()) == group
 
     @property
     def age_label(self) -> str:
@@ -102,6 +135,8 @@ class Animal(db.Model):
             "age_months": self.age_months,
             "age_label": self.age_label,
             "status": self.status,
+            "herd_group": self.group_on(date.today()),
+            "pregnant": self.pregnant,
             "mother_ear_tag": self.mother_ear_tag or "",
             "father_ear_tag": self.father_ear_tag or "",
             "head_photo_path": self.head_photo_path or "",

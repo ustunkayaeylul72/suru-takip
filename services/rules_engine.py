@@ -626,17 +626,7 @@ def calculate_feed_profitability_summary(farm_id: int | None = None) -> dict:
 
 
 def is_pregnant(animal: Animal) -> bool:
-    """Üreme kayıtları en yeniden eskiye sıralıdır."""
-    if animal.status == "Gebe":
-        return True
-    if animal.status not in ("Sağmal", "Kuru"):
-        return False
-    for event in animal.reproduction_events:
-        if event.event_type == "Doğum":
-            return False
-        if event.event_type == "Gebelik Muayenesi" and event.result in ("Gebe", "Boş"):
-            return event.result == "Gebe"
-    return False
+    return animal.pregnant
 
 
 def count_pregnant_animals(farm_id: int | None = None) -> int:

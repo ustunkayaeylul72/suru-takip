@@ -246,7 +246,7 @@ def build_whatsapp_report(period: str = "weekly", farm_id: int | None = None) ->
     }.get(period, (7, "HAFTALIK SÜRÜ RAPORU"))
     start = today - timedelta(days=days - 1)
     animals = Animal.query.filter_by(farm_id=fid).order_by(Animal.ear_tag).all()
-    counts = Counter(animal.status for animal in animals)
+    counts = Counter(animal.group_on(today) for animal in animals)
     pregnant = [a.name or a.ear_tag for a in animals if is_pregnant(a)]
     dates = today.strftime("%d.%m.%Y")
     if days > 1:
@@ -257,7 +257,7 @@ def build_whatsapp_report(period: str = "weekly", farm_id: int | None = None) ->
     ]
     labels = {
         "Sağmal": "sağmal inek", "Kuru": "kuru inek",
-        "Gebe": "gebe olarak kayıtlı hayvan", "Düve": "düve",
+        "Dana": "dana", "Düve": "düve",
         "Buzağı": "buzağı", "Besi": "besi hayvanı",
     }
     for status in [*labels, *sorted(counts.keys() - labels.keys())]:
@@ -513,6 +513,7 @@ def _dispatch_new_message(session: WhatsAppSession, raw: str, norm: str) -> dict
             "hayvan ekle",
             "yeni inek",
             "yeni hayvan",
+            "dana ekle", "yeni dana",
             "duve ekle",
             "yeni duve",
             "besi ekle",
@@ -563,6 +564,17 @@ def _handle_add_animal_message(
     session: WhatsAppSession, raw: str, norm: str, payload: dict | None = None
 ) -> dict:
     """Doğrudan mesajla yeni hayvan (inek/düve/besi/buzağı) kartı açar."""
+    dob = None
+    match = re.search(r"\b(\d{1,2})[./](\d{1,2})[./](\d{4})\b", raw)
+    if match:
+        try:
+            dob = date(*map(int, reversed(match.groups())))
+            if dob > date.today():
+                raise ValueError
+        except ValueError:
+            return {"reply": "Doğum tarihini kontrol et. Örnek: 15.03.2025",
+                    "intent": "invalid_birth_date", "data_changed": False}
+        raw = raw[:match.start()] + " " + raw[match.end():]
     ear_tag = _extract_ear_tag(raw)
     if not ear_tag:
         m_digits = re.search(r"\b(\d{4,8})\b", raw)
@@ -582,10 +594,11 @@ def _handle_add_animal_message(
             breed = b_val
             break
 
-    status = "Sağmal"
+    status = "Otomatik" if dob else "Sağmal"
     for s_kw, s_val in (
-        ("duve", "Düve"),
         ("gebe", "Gebe"),
+        ("duve", "Düve"),
+        ("dana", "Dana"),
         ("kuru", "Kuru"),
         ("buzagi", "Buzağı"),
         ("besi", "Besi"),
@@ -598,7 +611,7 @@ def _handle_add_animal_message(
     gender = "Erkek" if ("erkek" in norm or "tosun" in norm or "boga" in norm) else "Dişi"
 
     skip_words = {
-        "yeni", "inek", "hayvan", "ekle", "duve", "buzagi", "besi", "sagmal", "gebe", "kuru",
+        "dana", "dogum", "tarihi", "dogumlu", "yeni", "inek", "hayvan", "ekle", "duve", "buzagi", "besi", "sagmal", "gebe", "kuru",
         "holstein", "simental", "simmental", "montofon", "jersey", "yerli", "kara",
         "disi", "erkek", "tosun", "boga", "kupe", "adi", "isim", "ismi", "irk", "irki",
     }
@@ -643,14 +656,14 @@ def _handle_add_animal_message(
             "data_changed": False,
         }
 
-    age_days = 45 if status == "Buzağı" else (500 if status == "Düve" else 1200)
+    age_days = {"Buzağı": 45, "Dana": 270, "Düve": 500}.get(status, 1200)
     animal = Animal(
         farm_id=session.farm_id,
         ear_tag=ear_tag,
         name=animal_name or None,
         breed=breed,
         gender=gender,
-        birth_date=date.today() - timedelta(days=age_days),
+        birth_date=dob or date.today() - timedelta(days=age_days),
         status=status,
         qr_code_data=f"SURUTAKIP:ANIMAL:{ear_tag}",
         score_status="Yeşil",
@@ -661,7 +674,9 @@ def _handle_add_animal_message(
         "reply": (
             f"✅ *Yeni Hayvan Eklendi!*\n"
             f"• Küpe: `{animal.ear_tag}` · Ad: *{animal.name or '-'}*\n"
-            f"• Irk/Statü: {animal.breed} · {animal.status} ({animal.gender})"
+            f"• Irk/Statü: {animal.breed} · {animal.group_on(date.today())} ({animal.gender})"
+            f"\n• Doğum tarihi: {animal.birth_date:%d.%m.%Y}"
+            + ("" if dob else " (tahmini, karttan düzeltebilirsin)")
         ),
         "intent": "animal_added",
         "action_summary": f"Yeni hayvan: {animal.ear_tag} ({animal.name or '-'})",

@@ -1,6 +1,10 @@
 /**
  * Akıllı Sürü Takip ve Karar Destek Sistemi - Ön Yüz Uygulama Kontrolcüsü
  */
+function herdLabel(animal) {
+  return (animal.herd_group || animal.status) + (animal.pregnant ? " · Gebe" : "");
+}
+
 const AppState = {
   animals: [],
   currentAnimal: null,
@@ -87,7 +91,7 @@ async function syncPastureHerd() {
     if (typeof Pasture3D !== "undefined") {
       Pasture3D.setAnimals(data);
     }
-    const calfCount = data.filter((a) => a.status === "Buzağı").length;
+    const calfCount = data.filter((a) => (a.herd_group || a.status) === "Buzağı").length;
     const pill = document.getElementById("pastureHerdCountPill");
     if (pill) {
       pill.textContent = `${data.length} hayvan çayırda${calfCount ? ` (${calfCount} buzağı annesiyle)` : ""}`;
@@ -105,11 +109,11 @@ function showPastureAnimalInfo(animal) {
     ? AppState.animals.find((a) => (a.ear_tag || "").toUpperCase() === momTag)
     : null;
   const calves = AppState.animals.filter(
-    (a) => a.status === "Buzağı" && (a.mother_ear_tag || "").toUpperCase() === (animal.ear_tag || "").toUpperCase()
+    (a) => (a.herd_group || a.status) === "Buzağı" && (a.mother_ear_tag || "").toUpperCase() === (animal.ear_tag || "").toUpperCase()
   );
 
   let familyNote = "";
-  if (animal.status === "Buzağı" && motherObj) {
+  if ((animal.herd_group || animal.status) === "Buzağı" && motherObj) {
     familyNote = `<div style="margin-top:8px; padding:8px 10px; background:#f0fdfa; border-radius:10px; font-size:0.86rem; color:#115e59; font-weight:700;">Annesi ${escapeHtml(motherObj.ear_tag)}${motherObj.name ? " (" + escapeHtml(motherObj.name) + ")" : ""} ile çayırda geziyor</div>`;
   } else if (calves.length) {
     const calfNames = calves.map((c) => `${c.ear_tag}${c.name ? " (" + c.name + ")" : ""}`).join(", ");
@@ -129,7 +133,7 @@ function showPastureAnimalInfo(animal) {
       ${photoHtml}
       <div>
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
-          <span class="badge badge-teal">${escapeHtml(animal.status)}</span>
+          <span class="badge badge-teal">${escapeHtml(herdLabel(animal))}</span>
           <span class="badge badge-${escapeHtml(animal.score_status)}">Karne: ${escapeHtml(animal.score_status)}</span>
         </div>
         <div style="font-size:0.9rem; color:var(--text); font-weight:600;">${escapeHtml(animal.breed)} · ${escapeHtml(animal.gender)} · ${escapeHtml(animal.age_label)}</div>
@@ -296,7 +300,7 @@ async function handleQuickSearch(val) {
         <div class="task-item" style="cursor:pointer;" onclick="openAnimalById(${a.id})">
           <div>
             <strong>${escapeHtml(a.ear_tag)}</strong> ${a.name ? "— " + escapeHtml(a.name) : ""}
-            <div style="font-size:0.82rem; color:var(--muted);">${escapeHtml(a.breed)} · ${escapeHtml(a.status)} · ${escapeHtml(a.age_label)}</div>
+            <div style="font-size:0.82rem; color:var(--muted);">${escapeHtml(a.breed)} · ${escapeHtml(herdLabel(a))} · ${escapeHtml(a.age_label)}</div>
           </div>
           <span class="badge badge-${escapeHtml(a.score_status)}">${escapeHtml(a.score_status)}</span>
         </div>
@@ -363,7 +367,7 @@ async function renderAnimalsGrid(animals) {
               ${a.name ? escapeHtml(a.name) + " · " : ""}${escapeHtml(a.breed)}
             </div>
             <div style="font-size:0.8rem; color:var(--muted);">
-              ${escapeHtml(a.status)} · ${escapeHtml(a.age_label)}
+              ${escapeHtml(herdLabel(a))} · ${escapeHtml(a.age_label)}
             </div>
             ${lockBadge}
           </div>
@@ -407,7 +411,7 @@ async function openAnimalById(animalId, switchToTabView = true) {
 async function renderAnimalProfile(animal) {
   document.getElementById("profEarTag").textContent = animal.ear_tag;
   document.getElementById("profName").textContent = animal.name ? `(${animal.name})` : "";
-  document.getElementById("profStatusBadge").textContent = animal.status;
+  document.getElementById("profStatusBadge").textContent = herdLabel(animal);
 
   const scoreBadge = document.getElementById("profScoreBadge");
   scoreBadge.className = `badge badge-${animal.score_status}`;
@@ -440,7 +444,7 @@ async function renderAnimalProfile(animal) {
     `Veteriner Hayvan Özeti`,
     `Küpe: ${animal.ear_tag} (${animal.name || "-"})`,
     `Irk/Yaş: ${animal.breed} / ${animal.age_label}`,
-    `Durum: ${animal.status} | Karne: ${animal.score_status}`,
+    `Durum: ${herdLabel(animal)} | Karne: ${animal.score_status}`,
   ];
   if (animal.active_withdrawal) {
     waLines.push(`UYARI: ${animal.active_withdrawal.warning_text}`);
@@ -776,7 +780,7 @@ async function loadBulkScreen() {
         (a) => `
       <label style="display:flex; align-items:center; gap:10px; padding:8px; border-bottom:1px solid var(--border); cursor:pointer;">
         <input type="checkbox" class="bulk-animal-chk" value="${a.id}" checked style="width:22px; height:22px;" onchange="updateBulkSelectedCount()" />
-        <span><strong>${escapeHtml(a.ear_tag)}</strong> ${a.name ? "- " + escapeHtml(a.name) : ""} (${escapeHtml(a.status)})</span>
+        <span><strong>${escapeHtml(a.ear_tag)}</strong> ${a.name ? "- " + escapeHtml(a.name) : ""} (${escapeHtml(herdLabel(a))})</span>
       </label>
     `
       )
