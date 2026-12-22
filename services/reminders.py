@@ -37,14 +37,16 @@ class Delivery(db.Model):
 
 
 def schedule(row):
-    return ", ".join(f"{label} {t}" for label, t in zip(LABELS, row.times.split(",")))
+    return "\n".join(f"• {label}  {t}" for label, t in zip(LABELS, row.times.split(",")))
 
 
 def prompt(row):
-    return ("🥛 Eksik süt kayıtları için bu saatler uygun mu? (Türkiye saati)\n"
-            + schedule(row) + ". Son kontrol yalnız hiç süt girilmediyse yapılır.\n"
-            "“Evet”, “Sabah 10 değil 11” veya “Hayır” yazabilirsin. "
-            "Saatleri sonra “Hatırlatma saatleri” yazarak değiştirebilirsin.")
+    return ("⏰ *Süt hatırlatmaları*\n\n"
+            "Süt kaydı eksikse bu saatlerde hatırlatayım mı? (Türkiye saati)\n\n"
+            + schedule(row) + "\n\n"
+            "Son kontrolü yalnızca o gün hiç süt girmediysen yaparım.\n\n"
+            "Uygunsa *Evet*, istemiyorsan *Hayır* yaz.\n\n"
+            "Saati değiştirmek için örneğin “Sabah 11 olsun” yazabilirsin.")
 
 
 def configure(row, norm):
@@ -79,7 +81,7 @@ def configure(row, norm):
         if not re.search(r"\d", text):
             if row.state != "on":
                 row.state = "asking"
-            return prompt(row) if row.state != "on" else schedule(row) + ". Değişiklik için “Sabah 11 olsun”, kapatmak için “Hatırlatmaları kapat” yaz."
+            return prompt(row) if row.state != "on" else schedule(row) + "\n\nDeğişiklik için “Sabah 11 olsun”, kapatmak için “Hatırlatmaları kapat” yaz."
         parts = re.split(r"\b(sabah|aksam|son)\b", text)
         if len(parts) < 3:
             return "Hangi saat değişsin? Örnek: Sabah 11 olsun."
@@ -95,9 +97,9 @@ def configure(row, norm):
         if not times[0] < times[1] < times[2]:
             return "Sabah, akşam ve son kontrol sırasıyla ilerlemeli. Örnek: Sabah 11, akşam 20, son 21."
     row.times, row.state = ",".join(times), "on"
-    return ("✅ Süt hatırlatmaları açık. " + schedule(row) +
-            " (Türkiye saati).\nDoğum, aşı, kızgınlık ve azalan yem için “Uyarıları aç” yaz. "
-            "Tümünü kapatmak için “Hatırlatmaları kapat” yaz.")
+    return ("✅ *Süt hatırlatmaları açık*\n\n" + schedule(row) +
+            "\n\nDoğum, aşı, kızgınlık ve azalan yem için *Uyarıları aç* yaz.\n\n"
+            "Tümünü kapatmak için *Hatırlatmaları kapat* yaz.")
 
 
 def schedule_vaccine(farm_id, norm):
@@ -134,7 +136,7 @@ def handle_contact(farm_id, phone, norm, timestamp, process):
     result = process()
     if row.state == "asking" and result.get("awaiting_reply"):
         row.state = "new"
-    if row.state == "new" and not result.get("awaiting_reply"):
+    if (row.state == "new" or (row.state == "asking" and norm in ("merhaba", "selam"))) and not result.get("awaiting_reply"):
         row.state = "asking"
         result["reply"] += "\n\n" + prompt(row)
     db.session.commit()

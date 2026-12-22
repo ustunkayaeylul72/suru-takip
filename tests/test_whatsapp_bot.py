@@ -129,6 +129,19 @@ class WhatsAppBotTestCase(unittest.TestCase):
                 tick(now.replace(hour=20) + timedelta(days=2))
                 self.assertEqual(send.call_args.kwargs["template"], "test_reminder")
 
+    def test_readable_welcome(self):
+        self.setup_phone()
+        welcome = self.webhook("Merhaba")
+        self.assertIn("*Örnek mesajlar*", welcome)
+        self.assertIn("\n\n🌾", welcome)
+        self.assertIn("\n\n⏰", welcome)
+        self.assertIn("10:00\n• Akşam  20:00\n• Son kontrol  21:00", welcome)
+        self.assertNotIn("tohumlandı", welcome)
+        self.assertEqual(self.webhook("Merhaba"), welcome)
+        self.assertIn("tohumlandı", self.webhook("Örnekler"))
+        self.webhook("Evet")
+        self.assertNotIn("hatırlatayım mı", self.webhook("Merhaba"))
+
     def test_task_alerts(self):
         from services.reminders import local_now, alerts_text
         self.setup_phone()

@@ -552,18 +552,27 @@ def _dispatch_new_message(session: WhatsAppSession, raw: str, norm: str) -> dict
     if any(k in norm for k in ("sut", "tank", "litre", "sabah", "aksam")):
         return _handle_milk_message(session, raw, norm)
 
-    # Yardım mesajı
+    examples = (
+        "🥛 Sabah 68 akşam 62 litre süt\n\n"
+        "🌾 Süt yemi 3 çuval geldi, çuvalı 50 kg\n\n"
+        "📊 Haftalık rapor"
+    )
+    if norm in ("ornek", "ornekler", "yardim", "komutlar"):
+        examples += (
+            "\n\n🐄 Yeni inek Boncuk TR-35-009876 Holstein"
+            "\n\n🐮 Sarıkız doğum yaptı"
+            "\n\n📅 Fındık tohumlandı BOGA-HOL-950"
+            "\n\n🩺 Karagöz mastitis tedavisi 5 gün arınma"
+            "\n\n📋 Günlük rapor veya aylık rapor"
+        )
+    else:
+        examples += "\n\nDiğer örnekler için *Örnekler* yaz."
     return {
         "reply": (
-            "🤖 *Sürü Takip Asistanı*\n"
-            "Doğrudan buraya yazabilirsiniz:\n"
-            "• *Hayvan Ekle:* `Yeni inek Sarıkız TR-35-001421 Holstein`\n"
-            "• *Süt:* `Sabah 68 akşam 62 litre süt` veya `Sarıkız 28 L süt`\n"
-            "• *Doğum:* `Sarıkız doğum yaptı` (eksik bilgileri sorarım)\n"
-            "• *Üreme:* `Fındık tohumlandı BOGA-HOL-950` veya `Papatya kuruya çıktı`\n"
-            "• *Yem:* `Yonca 500 kg geldi` veya `Süt yemi 3 çuval geldi, çuvalı 50 kg`\n"
-            "• *Sağlık:* `Karagöz mastitis tedavisi 5 gün arınma`\n"
-            "• *Rapor:* `Günlük rapor`, `Haftalık rapor` veya `Aylık rapor`"
+            "👋 *Sürü Takip Asistanı*\n\n"
+            "*Örnek mesajlar*\n"
+            "İsimler ve miktarlar örnektir. Kendi bilgilerini yazarak gönderebilirsin.\n\n"
+            + examples
         ),
         "intent": "help",
         "data_changed": False,
