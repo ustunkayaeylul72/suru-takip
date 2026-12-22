@@ -56,6 +56,32 @@ class WhatsAppBotTestCase(unittest.TestCase):
             self.assertEqual(a.birth_date, date(2020, 2, 1))
             self.assertTrue(a.matches_group("Düve"))
 
+    def test_bag_units(self):
+        def send(message):
+            return self.client.post("/api/whatsapp/message", json={"message": message}).get_json()
+
+        def stock():
+            return next(f for f in self.client.get("/api/feeds").get_json()["feeds"]
+                        if f["feed_name"].startswith("Süt Yemi"))
+
+        before = stock()
+        send("Süt yemi 2 çuval geldi")
+        self.assertEqual(stock()["current_stock_kg"], before["current_stock_kg"])
+        send("Süt yemi 2 çuval geldi, çuvalı 50 kg")
+        self.assertEqual(stock()["current_stock_kg"], before["current_stock_kg"] + 100)
+        send("Süt yemi 3 çuval geldi toplam 150 kg")
+        self.assertEqual(stock()["current_stock_kg"], before["current_stock_kg"] + 100)
+        send("Süt yemi günlük 0,5 çuval")
+        self.assertEqual(stock()["daily_consumption_kg"], 25)
+        send("Süt yemi 3 çuval kaldı")
+        self.assertEqual(stock()["current_stock_kg"], 150)
+        self.assertEqual(stock()["estimated_days_left"], 6)
+        url = "/api/feeds/" + str(before["id"])
+        self.assertEqual(self.client.put(url, json={"bag_kg": -1}).status_code, 400)
+        self.assertEqual(self.client.put(url, json={"bag_kg": 25}).status_code, 200)
+        send("Süt yemi 1 çuval geldi")
+        self.assertEqual(stock()["current_stock_kg"], 175)
+
     def test_automatic_groups(self):
         a = Animal(birth_date=date(2024, 8, 31), gender="Dişi", status="Buzağı")
         for day, expected in [

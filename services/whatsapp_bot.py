@@ -325,6 +325,9 @@ def build_whatsapp_report(period: str = "weekly", farm_id: int | None = None) ->
         lines.append(f"🚫 {w['ear_tag']}: Sütü tanka katmayın. Bekleme süresi: {w['remaining_days']} gün.")
     for feed in prof["low_stock_feeds"]:
         left = feed["estimated_days_left"]
+        if feed.get("bag_kg"):
+            bags = feed["current_stock_kg"] / feed["bag_kg"]
+            lines.append(f"{feed['feed_name']} yaklaşık {_quantity(bags)} çuval kaldı ({_quantity(feed['current_stock_kg'])} kg).")
         if left == 0:
             lines.append(f"🌾 {feed['feed_name']}: Stok sıfıra yakın. Kontrol edin.")
         elif left is not None:
@@ -505,6 +508,9 @@ def _dispatch_new_message(session: WhatsAppSession, raw: str, norm: str) -> dict
             "data_changed": False,
         }
 
+    if "cuval" in norm:
+        return _handle_feed_message(session, raw, norm)
+
     # Yeni hayvan kartı ekleme (sıfırdan başlayan çiftlikler için)
     if any(
         k in norm
@@ -551,7 +557,7 @@ def _dispatch_new_message(session: WhatsAppSession, raw: str, norm: str) -> dict
             "• *Süt:* `Sabah 68 akşam 62 litre süt` veya `Sarıkız 28 L süt`\n"
             "• *Doğum:* `Sarıkız doğum yaptı` (eksik bilgileri sorarım)\n"
             "• *Üreme:* `Fındık tohumlandı BOGA-HOL-950` veya `Papatya kuruya çıktı`\n"
-            "• *Yem:* `Yonca 500 kg geldi` veya `Süt yemi 900 kg kaldı`\n"
+            "• *Yem:* `Yonca 500 kg geldi` veya `Süt yemi 3 çuval geldi, çuvalı 50 kg`\n"
             "• *Sağlık:* `Karagöz mastitis tedavisi 5 gün arınma`\n"
             "• *Rapor:* `Günlük rapor`, `Haftalık rapor` veya `Aylık rapor`"
         ),
@@ -1068,10 +1074,68 @@ def _handle_health_message(session: WhatsAppSession, raw: str, norm: str) -> dic
     }
 
 
+def _bag_message(session, feeds, norm):
+    """Belirsiz komutla stok değiştirme."""
+    from math import isfinite
+    _clear_session(session)
+
+    def help_reply(text):
+        return {"reply": text, "intent": "feed_help", "data_changed": False}
+
+    matches = [f for f in feeds if _norm(f.feed_name).split(" (")[0] in norm]
+    if not matches:
+        matches = [f for f in feeds if any(
+            w in norm.split() for w in _norm(f.feed_name).split()
+            if w.isalpha() and len(w) >= 3 and w not in ("kuru", "yemi", "otu", "sut")
+        )]
+    if len(matches) != 1:
+        return help_reply("Yem adını tam yaz. Yeni bir yemse önce Yem Stoku ekranından ekle.")
+    feed = matches[0]
+    number = r"(?<![\w.,+-])(\d+(?:[.,]\d+)?)\s*"
+    counts = re.findall(number + r"cuval\b", norm)
+    weights = re.findall(number + r"(?:kg|kilo)", norm)
+    if not counts and "kac cuval" in norm and feed.bag_kg:
+        return {"reply": f"{feed.feed_name} yaklaşık {_quantity(feed.current_stock_kg/feed.bag_kg)} çuval kaldı ({_quantity(feed.current_stock_kg)} kg).",
+                "intent": "feed_status", "data_changed": False}
+    example = "Örnek: Süt yemi 3 çuval geldi, çuvalı 50 kg."
+    if len(counts) != 1 or len(weights) > 1 or (("kg" in norm or "kilo" in norm) and not weights):
+        return help_reply(example)
+    if weights and not re.search(r"(?:cuvali|tanesi|her cuval|bir cuval)\s*[:=]?\s*\d|(?:kg|kilo)['’ ]*lik\b", norm):
+        return help_reply("Toplam kiloyu değil, tek çuvalın kilosunu belirt. " + example)
+    weight = float(weights[0].replace(",", ".")) if weights else feed.bag_kg
+    if not weight or not isfinite(weight):
+        return help_reply("Bir çuval kaç kilo? Mesajı kilosuyla birlikte tekrar yaz. " + example)
+    count = float(counts[0].replace(",", "."))
+    amount = weight * count
+    if not isfinite(amount):
+        return help_reply(example)
+    daily = "gunluk" in norm or "tuketim" in norm or "gunde" in norm
+    add = any(k in norm for k in ("geldi", "ekle", "alindi", "aldim"))
+    remaining = "kaldi" in norm or "kalan" in norm
+    if sum((daily, add, remaining)) != 1:
+        return help_reply("Geldi, kaldı veya günlük tüketim diye belirt. " + example)
+    feed.bag_kg = weight
+    if daily:
+        feed.daily_consumption_kg = amount
+        action = "Günlük tüketim"
+    elif add:
+        feed.current_stock_kg += amount
+        action = "Eklenen"
+    else:
+        feed.current_stock_kg = amount
+        action = "Kalan"
+    update_feed_days_left(feed)
+    summary = f"{feed.feed_name} · {action} {_quantity(count)} çuval × {_quantity(weight)} kg = {_quantity(amount)} kg."
+    return {"reply": f"✅ {summary}\nStok yaklaşık {_quantity(feed.current_stock_kg / weight)} çuval ({_quantity(feed.current_stock_kg)} kg).",
+            "intent": "feed_updated", "action_summary": summary, "data_changed": True}
+
+
 def _handle_feed_message(session: WhatsAppSession, raw: str, norm: str, payload: dict | None = None) -> dict:
     fid = session.farm_id
     feeds = FeedInventory.query.filter_by(farm_id=fid).all()
     matched_feed = None
+    if "cuval" in norm:
+        return _bag_message(session, feeds, norm)
     for f in feeds:
         f_norm = _norm(f.feed_name)
         words = [w for w in f_norm.split() if len(w) >= 3 and w not in ("kuru", "yemi", "otu")]
@@ -1120,7 +1184,7 @@ def _handle_feed_message(session: WhatsAppSession, raw: str, norm: str, payload:
                 "data_changed": False,
             }
         return {
-            "reply": "🌾 Yem işlemi için yem adı ve miktarı yazın (Örn: `Yonca 500 kg geldi` veya `Süt yemi 900 kg kaldı`).",
+            "reply": "🌾 Yem işlemi için yem adı ve miktarı yazın (Örn: `Yonca 500 kg geldi` veya `Süt yemi 3 çuval geldi, çuvalı 50 kg`).",
             "intent": "feed_help",
             "data_changed": False,
         }

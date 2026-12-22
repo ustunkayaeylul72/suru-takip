@@ -501,16 +501,23 @@
             <input class="input" name="feed_name" required placeholder="Örn. Buzağı Başlangıç Yemi" />
           </div>
           <div>
-            <label class="field-label">Mevcut Stok (kg)</label>
-            <input class="input" type="number" step="1" min="0" name="current_stock_kg" required />
+            <label class="field-label">Bir çuval kaç kg?</label>
+            <input class="input" type="number" min="0.01" step="any" name="bag_kg" placeholder="Çuval kullanıyorsan gir" />
           </div>
           <div>
-            <label class="field-label">Günlük Tüketim (kg)</label>
-            <input class="input" type="number" step="0.5" min="0" name="daily_consumption_kg" required />
+            <label class="field-label">Mevcut Stok</label>
+            <select class="select" name="stock_unit" aria-label="Stok birimi"><option>kg</option><option>çuval</option></select>
+            <input class="input" type="number" step="any" min="0" name="current_stock_kg" required />
           </div>
           <div>
-            <label class="field-label">Birim Fiyat (TL/kg)</label>
-            <input class="input" type="number" step="0.1" min="0" name="unit_price_per_kg" required />
+            <label class="field-label">Günlük Tüketim</label>
+            <select class="select" name="daily_unit" aria-label="Tüketim birimi"><option>kg</option><option>çuval</option></select>
+            <input class="input" type="number" step="any" min="0" name="daily_consumption_kg" required />
+          </div>
+          <div>
+            <label class="field-label">Birim Fiyat</label>
+            <select class="select" name="price_unit" aria-label="Fiyat birimi"><option value="kg">TL/kg</option><option value="çuval">TL/çuval</option></select>
+            <input class="input" type="number" step="any" min="0" name="unit_price_per_kg" required />
           </div>
           <div style="grid-column: 1 / -1;">
             <button class="btn btn-primary btn-block" type="submit">Yem Kalemini Kaydet</button>
@@ -899,7 +906,7 @@
   </div>
 
   <script src="/static/js/whatsapp_bot_static.js?v=14"></script>
-  <script src="/static/js/demo_backend.js?v=14"></script>
+  <script src="/static/js/demo_backend.js?v=15"></script>
   <script src="/static/js/pasture_3d.js?v=14"></script>
   <script src="/static/js/slingshot_audio.js?v=14"></script>
   <script src="/static/js/slingshot_levels.js?v=14"></script>
@@ -907,6 +914,6 @@
   <script src="/static/js/api.js?v=14"></script>
   <script src="/static/js/image_utils.js?v=14"></script>
   <script src="/static/js/qr_scanner.js?v=14"></script>
-  <script src="/static/js/app.js?v=14"></script>
+  <script src="/static/js/app.js?v=15"></script>
 </body>
 </html>

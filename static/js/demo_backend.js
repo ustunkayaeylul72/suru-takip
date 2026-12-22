@@ -874,6 +874,7 @@ const StaticBackend = (() => {
       const feed = {
         id: nextId(db),
         feed_name: body.feed_name,
+        bag_kg: Number(body.bag_kg) || null,
         current_stock_kg: stock,
         daily_consumption_kg: daily,
         unit_price_per_kg: price,
@@ -889,6 +890,7 @@ const StaticBackend = (() => {
       const feed = db.feeds.find((f) => f.id === Number(feedMatch[1]));
       if (!feed) throw makeErr(404, "Yem kalemi bulunamadı.");
       const body = await parseBody(options);
+      if (body.bag_kg) feed.bag_kg = Number(body.bag_kg);
       if (body.current_stock_kg !== undefined) feed.current_stock_kg = parseFloat(body.current_stock_kg);
       if (body.daily_consumption_kg !== undefined) feed.daily_consumption_kg = parseFloat(body.daily_consumption_kg);
       if (body.unit_price_per_kg !== undefined) feed.unit_price_per_kg = parseFloat(body.unit_price_per_kg);

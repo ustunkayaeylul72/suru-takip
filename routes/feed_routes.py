@@ -1,5 +1,6 @@
 """Yem stok ve günlük kârlılık takibi API rotaları."""
 
+from math import isfinite
 from flask import Blueprint, jsonify, request
 
 from models import FeedInventory, db
@@ -10,6 +11,18 @@ from services.rules_engine import (
 )
 
 feed_bp = Blueprint("feeds", __name__)
+
+
+def set_package(feed, data):
+    if data.get("bag_kg") not in (None, ""):
+        try:
+            weight = float(data["bag_kg"])
+            if not isfinite(weight) or weight <= 0:
+                return False
+        except (TypeError, ValueError):
+            return False
+        feed.bag_kg = weight
+    return True
 
 
 @feed_bp.route("/api/feeds", methods=["GET"])
@@ -61,6 +74,8 @@ def create_or_upsert_feed():
         feed.unit_price_per_kg = price
         status_code = 200
 
+    if not set_package(feed, data):
+        return jsonify({"error": "Bir çuvalın kilosu sıfırdan büyük olmalı."}), 400
     update_feed_days_left(feed)
     db.session.commit()
     return (
@@ -92,6 +107,8 @@ def update_feed(feed_id: int):
     if "feed_name" in data and data["feed_name"].strip():
         feed.feed_name = data["feed_name"].strip()
 
+    if not set_package(feed, data):
+        return jsonify({"error": "Bir çuvalın kilosu sıfırdan büyük olmalı."}), 400
     update_feed_days_left(feed)
     db.session.commit()
     return jsonify(

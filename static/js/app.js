@@ -710,6 +710,22 @@ function renderProfitability(p) {
   `;
 }
 
+function bagLabel(kg, weight) {
+  return weight ? " (≈ " + (kg / weight).toLocaleString("tr-TR", {maximumFractionDigits: 2}) + " çuval)" : "";
+}
+
+function feedAmounts(raw) {
+  const values = { ...raw };
+  for (const [field, unit] of [["current_stock_kg", "stock_unit"], ["daily_consumption_kg", "daily_unit"], ["unit_price_per_kg", "price_unit"]]) {
+    if (raw[unit] === "çuval") {
+      if (!(Number(raw.bag_kg) > 0)) throw new Error("Bir çuvalın kaç kilo olduğunu gir.");
+      values[field] = unit === "price_unit" ? raw[field] / raw.bag_kg : raw[field] * raw.bag_kg;
+    }
+    delete values[unit];
+  }
+  return values;
+}
+
 function renderFeedsList(feeds) {
   const el = document.getElementById("feedInventoryList");
   if (!feeds.length) {
@@ -733,11 +749,13 @@ function renderFeedsList(feeds) {
             <div class="progress-fill" style="width:${pct}%; background:${color};"></div>
           </div>
           <div style="display:flex; justify-content:space-between; font-size:0.84rem; color:var(--muted); flex-wrap:wrap; gap:6px;">
-            <span>Stok: <strong>${f.current_stock_kg} kg</strong> · Günlük: ${f.daily_consumption_kg} kg</span>
+            <span>Stok: <strong>${f.current_stock_kg} kg${bagLabel(f.current_stock_kg, f.bag_kg)}</strong> · Günlük: ${f.daily_consumption_kg} kg${bagLabel(f.daily_consumption_kg, f.bag_kg)}</span>
             <span>Birim: ${f.unit_price_per_kg} TL/kg · Günlük Gider: <strong>${f.daily_cost_tl} TL</strong></span>
           </div>
-          <div style="display:flex; gap:8px; margin-top:10px;">
-            <input type="number" step="10" min="0" class="input" id="feedStockInput_${f.id}" value="${f.current_stock_kg}" style="min-height:40px;" />
+          <div style="display:flex; flex-wrap:wrap; align-items:end; gap:8px; margin-top:10px;">
+            <label style="flex:1 1 100px">Kalan stok<input type="number" step="any" min="0" class="input" id="feedStockInput_${f.id}" value="${f.current_stock_kg}" /></label>
+            <select aria-label="Stok birimi" class="select" style="width:auto" id="feedUnit_${f.id}" onchange="document.getElementById('feedStockInput_${f.id}').value=''"><option>kg</option><option>çuval</option></select>
+            <label style="flex:1 1 120px">1 çuval (kg)<input class="input" id="bagWeight_${f.id}" type="number" step="any" min="0.01" value="${f.bag_kg || ''}" /></label>
             <button type="button" class="btn btn-outline btn-sm" onclick="quickUpdateFeedStock(${f.id})">Stok Güncelle</button>
           </div>
         </div>
@@ -747,12 +765,14 @@ function renderFeedsList(feeds) {
 }
 
 async function quickUpdateFeedStock(feedId) {
-  const val = parseFloat(document.getElementById(`feedStockInput_${feedId}`).value || "0");
+  const val = document.getElementById(`feedStockInput_${feedId}`).valueAsNumber;
+  const weight = document.getElementById(`bagWeight_${feedId}`);
+  if (!(val >= 0) || !weight.checkValidity()) return showToast("Stok ve çuval kilosunu kontrol et.");
   try {
     await apiRequest(`/api/feeds/${feedId}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ current_stock_kg: val }),
+      body: JSON.stringify(feedAmounts({ current_stock_kg: val, bag_kg: weight.value, stock_unit: document.getElementById(`feedUnit_${feedId}`).value })),
     });
     showToast("Yem stoku güncellendi.");
     loadMilkAndFeedScreen();
@@ -1148,10 +1168,11 @@ document.addEventListener("DOMContentLoaded", () => {
     e.preventDefault();
     const raw = Object.fromEntries(new FormData(e.target).entries());
     try {
+      const amounts = feedAmounts(raw);
       await apiRequest("/api/feeds", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(raw),
+        body: JSON.stringify(amounts),
       });
       e.target.reset();
       e.target.style.display = "none";
